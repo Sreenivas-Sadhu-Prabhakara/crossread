@@ -3,26 +3,43 @@
 # check_explainer.sh — prove that the figures printed in the explainer are the
 # figures this program produces.
 #
-# A page that shows arithmetic is only worth reading while the arithmetic is
+# A page that shows a worked example is only worth reading while the example is
 # still true. So every figure in explainer/index.html that is meant to be
 # reproducible carries a data-repro attribute naming what produces it, and this
 # script starts the real server against the demo seed, asks the API for each of
 # those things, and compares.
 #
-# Nothing here re-implements the calculation: every expected value is read back
-# out of the running service, so a change in the Go code shows up as a mismatch
+# Nothing here re-implements the engine: every expected value is read back out
+# of the running service, so a change in the Go code shows up as a mismatch
 # rather than being quietly mirrored.
 #
 # The data-repro key forms:
 #
-#   rate:<code>:rate                  a rate card row's unit rate
-#   setting:<key>:value               a pricing setting's plain integer value
-#   job:<reference>:subtotal          a saved job's subtotal
-#   job:<reference>:total             a saved job's total
-#   job:<reference>:minimumCharge     the minimum charge that job was priced under
-#   job:<reference>:line<N>:amount    the Nth line's amount
-#   job:<reference>:line<N>:unitRate  the Nth line's unit rate
-#   job:<reference>:line<N>:billed    the Nth line's billed quantity
+#   corpus:consumers                 how many consumers the corpus carries
+#   corpus:verified                  how many of them have a captured fixture
+#   corpus:rules                     how many rules the corpus carries in all
+#   corpus:rulesActive               how many rules are in use
+#   consumer:<code>:valueRegime      that consumer's three reading rules
+#   consumer:<code>:identityRegime
+#   consumer:<code>:orderRegime
+#   consumer:<code>:fixtureId        the golden file that stands behind it
+#   consumer:<code>:capturedBy       the engines that produced that file
+#   rule:<code>:tier                 that rule's severity, as the number 1 to 4
+#   setting:<key>:value              one operational setting's value
+#   run:<reference>:rows             a kept run's row count
+#   run:<reference>:columns          how many columns the file has
+#   run:<reference>:distinctKeys     how many byte-distinct keys it carries
+#   run:<reference>:findings         how many findings the run produced
+#   run:<reference>:delimiter        the separator the file was read with
+#   run:<reference>:keyColumn        the column it was keyed on
+#   run:<reference>:pageSize         the page size the walk used
+#   run:<reference>:f<N>:row         the Nth finding's data row
+#   run:<reference>:f<N>:line        the Nth finding's physical line
+#   run:<reference>:f<N>:code        the Nth finding's rule code
+#   run:<reference>:f<N>:consumer    the consumer it is about
+#   run:<reference>:f<N>:other       the second consumer, for a pair
+#   run:<reference>:f<N>:rows        how many rows it covers
+#   run:<reference>:f<N>:detail      the sentence it says
 #
 # Usage:
 #   scripts/check_explainer.sh [--db PATH]
@@ -125,62 +142,107 @@ class ReproReader(HTMLParser):
 
 
 def normalise(value):
-    """Compare on the digits: the page prefixes a rupee sign, the API does not."""
-    return re.sub(r'[₹\s]', '', value)
+    """Compare on the visible characters, ignoring the spacing around them."""
+    return " ".join(str(value).split())
 
 
-rates = {r["code"]: r for r in get("/api/rates?includeRetired=true")["rates"]}
+consumers = {c["code"]: c for c in get("/api/consumers?includeRetired=true")["consumers"]}
+rules = {r["code"]: r for r in get("/api/rules?includeRetired=true")["rules"]}
 settings = {s["key"]: s for s in get("/api/settings")["settings"]}
 
-jobs = {}
-for summary in get("/api/jobs?limit=500")["jobs"]:
-    jobs[summary["reference"]] = get("/api/jobs/%d" % summary["id"])
+runs = {}
+for summary in get("/api/runs?limit=500")["runs"]:
+    runs[summary["reference"]] = get("/api/runs/%d" % summary["id"])
 
 
 def resolve(key):
     """The live figure for one data-repro key, or a reason it has none."""
     parts = key.split(":")
-    if parts[0] == "rate" and len(parts) == 3 and parts[2] == "rate":
-        row = rates.get(parts[1])
+
+    if parts == ["corpus", "consumers"]:
+        return str(len(consumers)), None
+    if parts == ["corpus", "verified"]:
+        return str(len([c for c in consumers.values() if c["verified"]])), None
+    if parts == ["corpus", "rules"]:
+        return str(len(rules)), None
+    if parts == ["corpus", "rulesActive"]:
+        return str(len([r for r in rules.values() if r["active"]])), None
+
+    if parts[0] == "consumer" and len(parts) == 3:
+        row = consumers.get(parts[1])
         if row is None:
-            return None, "no rate card row with the code %r" % parts[1]
-        return row["rateDisplay"], None
+            return None, "no consumer with the code %r" % parts[1]
+        field = {
+            "valueRegime": "valueRegime",
+            "identityRegime": "identityRegime",
+            "orderRegime": "orderRegime",
+            "fixtureId": "fixtureId",
+            "capturedBy": "capturedBy",
+            "label": "label",
+        }.get(parts[2])
+        if field is None:
+            return None, "unknown consumer field %r" % parts[2]
+        return str(row[field]), None
+
+    if parts[0] == "rule" and len(parts) == 3:
+        row = rules.get(parts[1])
+        if row is None:
+            return None, "no rule with the code %r" % parts[1]
+        field = {"tier": "tier", "title": "title"}.get(parts[2])
+        if field is None:
+            return None, "unknown rule field %r" % parts[2]
+        return str(row[field]), None
 
     if parts[0] == "setting" and len(parts) == 3 and parts[2] == "value":
         row = settings.get(parts[1])
         if row is None:
-            return None, "no pricing setting with the key %r" % parts[1]
+            return None, "no setting with the key %r" % parts[1]
         return str(row["valueInt"]), None
 
-    if parts[0] == "job" and len(parts) >= 3:
-        job = jobs.get(parts[1])
-        if job is None:
-            return None, "no saved job with the reference %r" % parts[1]
+    if parts[0] == "run" and len(parts) >= 3:
+        run = runs.get(parts[1])
+        if run is None:
+            return None, "no kept run with the reference %r" % parts[1]
         if len(parts) == 3:
             field = {
-                "subtotal": "subtotalDisplay",
-                "total": "totalDisplay",
-                "minimumCharge": "minimumChargeDisplay",
+                "rows": "rowCount",
+                "findings": "findingCount",
+                "delimiter": "delimiter",
+                "keyColumn": "keyColumn",
+                "pageSize": "pageSize",
+                "filename": "filename",
+                "title": "title",
             }.get(parts[2])
-            if field is None:
-                return None, "unknown job field %r" % parts[2]
-            return job[field], None
-        if len(parts) == 4 and parts[2].startswith("line"):
-            try:
-                n = int(parts[2][4:])
-            except ValueError:
-                return None, "unreadable line number in %r" % parts[2]
-            lines = job["lines"]
-            if n < 1 or n > len(lines):
-                return None, "job %s has no line %d" % (parts[1], n)
+            if field is not None:
+                return str(run[field]), None
+            if parts[2] == "columns":
+                header = run["sourceText"].split("\r\n")[0]
+                return str(len(header.split(","))), None
+            if parts[2] == "distinctKeys":
+                lines = [l for l in run["sourceText"].split("\r\n") if l]
+                column = lines[0].split(",").index(run["keyColumn"])
+                keys = {l.split(",")[column] for l in lines[1:]}
+                return str(len(keys)), None
+            return None, "unknown run field %r" % parts[2]
+        if len(parts) == 4 and re.fullmatch(r"f\d+", parts[2]):
+            n = int(parts[2][1:])
+            findings = run["findings"]
+            if n < 1 or n > len(findings):
+                return None, "run %s has no finding %d" % (parts[1], n)
             field = {
-                "amount": "amountDisplay",
-                "unitRate": "unitRateDisplay",
-                "billed": "billedDisplay",
+                "row": "row",
+                "line": "line",
+                "code": "ruleCode",
+                "consumer": "consumerCode",
+                "other": "otherConsumer",
+                "rows": "affectedRows",
+                "detail": "detail",
+                "tier": "tier",
+                "column": "column",
             }.get(parts[3])
             if field is None:
-                return None, "unknown line field %r" % parts[3]
-            return lines[n - 1][field], None
+                return None, "unknown finding field %r" % parts[3]
+            return str(findings[n - 1][field]), None
 
     return None, "the key names nothing this script knows how to look up"
 
@@ -197,13 +259,13 @@ bad = 0
 for key, shown in reader.found:
     actual, why = resolve(key)
     if why is not None:
-        print("FAIL  %-38s  %s" % (key, why))
+        print("FAIL  %-40s  %s" % (key, why))
         bad += 1
     elif normalise(shown) != normalise(actual):
-        print("FAIL  %-38s  page says %r, the app produces %r" % (key, shown, actual))
+        print("FAIL  %-40s  page says %r, the app produces %r" % (key, shown, actual))
         bad += 1
     else:
-        print("ok    %-38s  %s" % (key, shown))
+        print("ok    %-40s  %s" % (key, shown[:70]))
 
 print("--- %d figure(s) checked, %d mismatched" % (len(reader.found), bad))
 sys.exit(1 if bad else 0)

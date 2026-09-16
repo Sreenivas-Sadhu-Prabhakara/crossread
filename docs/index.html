@@ -1,0 +1,276 @@
+<!doctype html>
+<html lang="en">
+<head>
+<base href="/crossread/">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>crossread — read one CSV the way every system that will consume it reads it</title>
+<meta name="description" content="Read one delimited file under several stated reading rules at once and see where two of them disagree: the ids that merge, the distinct count that moves, the column total that changes, and the rows a paginated reader would serve twice or never serve.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="crossread — read one CSV the way every system that will consume it reads it">
+<meta property="og:description" content="One delimited file, several stated reading rules, and the places where two of them disagree. Offline, on your own machine.">
+<meta property="og:url" content="https://sreenivas-sadhu-prabhakara.github.io/crossread/">
+<meta property="og:image" content="https://sreenivas-sadhu-prabhakara.github.io/crossread/icons/Icon-512.png">
+<link rel="icon" type="image/png" href="favicon.png">
+<style>
+  :root{
+    --bg:#f3f6f4; --card:#ffffff; --ink:#16201c; --muted:#52605a;
+    --brand:#115e4c; --brand-ink:#0e5243; --line:#dee5e1; --accent:#e9f1ee;
+  }
+  @media (prefers-color-scheme:dark){
+    :root{ --bg:#111614; --card:#1b2220; --ink:#e9efec; --muted:#aebcb5;
+           --brand:#4fa98d; --brand-ink:#9edcc6; --line:#27312d; --accent:#17211d; }
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0}
+  body{background:var(--bg); color:var(--ink);
+       font:16px/1.6 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+       font-variant-numeric:tabular-nums}
+  .wrap{max-width:62rem; margin:0 auto; padding:0 1.25rem}
+  header{padding:4rem 0 1rem; text-align:center}
+  h1{font-size:2.5rem; line-height:1.15; letter-spacing:-.02em; margin:.2em 0 .25em}
+  h2{font-size:1.5rem; margin:2.5rem 0 .6rem}
+  h3{font-size:1.05rem; margin:1.4rem 0 .3rem}
+  .eyebrow{color:var(--brand); font-weight:700; letter-spacing:.09em;
+           text-transform:uppercase; font-size:.8rem}
+  .tag{color:var(--muted); font-size:1.15rem; max-width:42rem; margin:.5rem auto 0}
+  .demo{background:var(--card); border:1px solid var(--line); border-radius:1rem;
+        padding:.75rem; margin:2rem 0 .5rem}
+  #flutter-app{position:relative; width:100%; height:78vh; min-height:34rem;
+               border-radius:.7rem; overflow:hidden; background:var(--bg)}
+  .demo-note{color:var(--muted); font-size:.9rem; text-align:center; margin:.6rem 0 0}
+  .cols{display:grid; grid-template-columns:1fr 1fr; gap:1.5rem; margin:1.5rem 0}
+  @media (max-width:52rem){ .cols{grid-template-columns:1fr} h1{font-size:2rem} }
+  .card{background:var(--card); border:1px solid var(--line);
+        border-radius:.8rem; padding:1.1rem 1.3rem}
+  code{background:var(--accent); padding:.1rem .35rem; border-radius:.25rem;
+       font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace; font-size:.9em}
+  pre{background:var(--accent); border:1px solid var(--line); border-radius:.6rem;
+      padding:.9rem 1rem; overflow-x:auto;
+      font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace; font-size:.83rem; line-height:1.5}
+  table{border-collapse:collapse; width:100%; font-size:.95rem}
+  th,td{border-bottom:1px solid var(--line); padding:.4rem .5rem; text-align:left}
+  td.n,th.n{text-align:right; white-space:nowrap}
+  ul{padding-left:1.15rem}
+  li{margin:.45rem 0}
+  a{color:var(--brand)}
+  .faq dt{font-weight:650; margin-top:1.1rem}
+  .faq dd{margin:.3rem 0 0; color:var(--muted)}
+  footer{color:var(--muted); font-size:.88rem; text-align:center;
+         padding:3rem 0 4rem; border-top:1px solid var(--line); margin-top:3rem}
+</style>
+</head>
+<body>
+
+<div class="wrap">
+
+  <header>
+    <div class="eyebrow">crossread</div>
+    <h1>Read one CSV the way every system that will consume it reads it</h1>
+    <p class="tag">Give it one delimited file. It reads that file under every
+    reading rule in its corpus at once and lists the places where two of them
+    disagree — the ids that merge into one another, the distinct count that
+    moves, the column total that changes, and the rows a paginated reader would
+    serve twice or never serve at all.</p>
+  </header>
+
+  <div class="demo">
+    <div id="flutter-app"></div>
+  </div>
+  <p class="demo-note">This is the whole tool, running in your browser with
+  nothing behind it. The files it starts with are made up and marked SAMPLE;
+  edits you make here are thrown away when you reload, and nothing you type
+  leaves the page.</p>
+
+  <div class="cols">
+    <div class="card">
+      <h2>What it tells you</h2>
+      <ul>
+        <li>Which keys stop being separate keys under a given reading rule, as
+        merge groups with the rows each one covers.</li>
+        <li>How far the distinct count moves, and how much of the move is keys
+        that merged and how much is keys a reader refuses outright.</li>
+        <li>Exactly how many pairs of keys two rules put in a different order —
+        counted, not sampled.</li>
+        <li>What a keyset page walk does when the ORDER BY and the cursor
+        comparison use two different rules: which keys are served twice, and
+        which are never served.</li>
+        <li>Which cells come back as a different number, ranked by how few
+        significant digits the two numbers still share.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h2>What it is</h2>
+      <p>One Go program with two ways to run it. Name some files and it prints
+      what diverges; start it with none and it serves this interface and a JSON
+      API. Both read the same corpus, out of one SQLite file it makes for you.</p>
+      <p>Every reading rule it ships with carries a golden file captured by
+      running that rule through a second engine, and the test suite replays every
+      captured case on every run. A rule with no such file is labelled UNVERIFIED,
+      is kept out of the headline, and cannot be saved into a kept run.</p>
+    </div>
+  </div>
+
+  <h2>What it looks like</h2>
+  <p>One of the sample files is an order export whose ids are longer than a
+  binary64 number can hold. Run it from a terminal:</p>
+  <pre>$ crossread sample-orders.csv --key=order_id
+
+sample-orders.csv:2: rows   CR-KEY-MERGE  under "ieee754", four distinct keys
+  collapse into two keys, so four rows end up sharing a key with a row that had
+  a different one in the file
+        | row 1 (line 2): "9007199254740993" x1 + "9007199254740992" x1
+          become one key over two rows
+        leaves open: Which of the two readings is right for your data. It says
+          two readers disagree about how many keys there are; it does not say
+          the file is wrong, and it does not say the consumer is wrong.</pre>
+  <p>It exits zero when nothing diverged, one when something did, and two when it
+  could not do the job at all — so it drops into a pipeline beside the checkers
+  you already run.</p>
+
+  <h2>Why not just run the query twice?</h2>
+  <p>You can, and for one question you should. DuckDB will count distinct keys
+  under two collations in about one line, free and offline, and if that is the
+  whole question then that is the answer. It stops being the answer in three
+  places: you have to already suspect the collation to test for it, you get a
+  scalar rather than the groups that produced it, and the tool cannot model a
+  reader it is not — so it can tell you what it does with a long id, and not what
+  a reader that keeps fifteen significant digits does with the same one.</p>
+  <p>Every formula, every rule, and where each number on this page comes from is
+  written out in full on the companion page:
+  <a href="https://sreenivas-sadhu-prabhakara.github.io/crossread-explained/">how crossread reads a file, explained</a>.</p>
+
+  <h2 id="faq">Questions</h2>
+  <dl class="faq">
+    <dt>Does it need an internet connection?</dt>
+    <dd>No. The program runs on your own machine against your own database. This
+    page is the only part that is on the web, and it makes no request of its own
+    once it has loaded.</dd>
+
+    <dt>Does it tell me what Excel, BigQuery or Postgres will do with my file?</dt>
+    <dd>No, and it never claims to. It computes what a stated reading rule does.
+    Nothing in it was captured from a spreadsheet, a hosted warehouse or a
+    database server, so no rule in it carries a product's name.</dd>
+
+    <dt>What makes a reading rule "captured"?</dt>
+    <dd>A golden file beside it, recording what a second, independent engine made
+    of the same inputs, which the test suite replays on every run. The four
+    numeric rules were captured against python3 and the two text rules against
+    the sqlite3 shell, and each file names the engines that produced it.</dd>
+
+    <dt>Where is my data kept?</dt>
+    <dd>In one SQLite file on your own machine. Nothing here copies it anywhere,
+    and there is no backup, so copying that file is your job.</dd>
+
+    <dt>Can I add a reading rule of my own?</dt>
+    <dd>Yes. The corpus is editable, and the moment you change a row it is marked
+    as yours: a later version can correct a default you never touched and will
+    never overwrite one you chose. A rule you add with no golden file beside it is
+    shown as UNVERIFIED and left out of the headline until somebody captures one.</dd>
+
+    <dt>Does it fix the file?</dt>
+    <dd>No. It reads the file and tells you where two ways of reading it disagree,
+    and stops there.</dd>
+  </dl>
+
+  <h2>Honest limits</h2>
+  <ul data-section="limits">
+    <li>crossread reads one delimited file under the ways of reading it that its corpus names, and reports where two of them disagree. It never says which reading is the right one for your data.</li>
+    <li>It is not a prediction of what any named product will do with your file. Nothing in it was captured from a spreadsheet, a hosted warehouse or a database server, because none of those was on the machine it was built on.</li>
+    <li>A reading rule with no captured file behind it is labelled UNVERIFIED, its findings are kept out of the headline, and a run carrying one cannot be saved.</li>
+    <li>Every figure it produces is a count over the rows. There is no per-value inspector and there is not meant to be one, because a single cell has no divergence to report.</li>
+    <li>A page walk here is a walk over the distinct keys in your file under the two rules you name. It is not a measurement of a query you have running.</li>
+    <li>It carries no ICU collation and no locale data, so it says nothing about accent-insensitive or language-specific ordering.</li>
+    <li>It reads your file with one reader and reports when the strict form of that reader refuses the file, rather than choosing for you what the file means.</li>
+    <li>It repairs nothing. There is no fix, no rewrite and no corrected file: it reads what you gave it and tells you, and the editing is yours.</li>
+    <li>Your files and your kept runs live in one SQLite file on your own machine, nothing here copies it anywhere, and there is no backup.</li>
+  </ul>
+
+  <footer>
+    crossread. Free, MIT-licensed, and run by you on your own machine.
+  </footer>
+
+</div>
+
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "crossread",
+  "applicationCategory": "DeveloperApplication",
+  "operatingSystem": "macOS, Linux, Windows",
+  "url": "https://sreenivas-sadhu-prabhakara.github.io/crossread/",
+  "description": "Read one delimited file under several stated reading rules at once and see where two of them disagree: the ids that merge, the distinct count that moves, the column total that changes, and the rows a paginated reader would serve twice or never serve.",
+  "license": "https://opensource.org/licenses/MIT",
+  "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
+}
+</script>
+
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    {
+      "@type": "Question",
+      "name": "Does it need an internet connection?",
+      "acceptedAnswer": { "@type": "Answer", "text": "No. The program runs on your own machine against your own database. This page is the only part that is on the web, and it makes no request of its own once it has loaded." }
+    },
+    {
+      "@type": "Question",
+      "name": "Does it tell me what Excel, BigQuery or Postgres will do with my file?",
+      "acceptedAnswer": { "@type": "Answer", "text": "No, and it never claims to. It computes what a stated reading rule does. Nothing in it was captured from a spreadsheet, a hosted warehouse or a database server, so no rule in it carries a product's name." }
+    },
+    {
+      "@type": "Question",
+      "name": "What makes a reading rule captured?",
+      "acceptedAnswer": { "@type": "Answer", "text": "A golden file beside it, recording what a second, independent engine made of the same inputs, which the test suite replays on every run. The four numeric rules were captured against python3 and the two text rules against the sqlite3 shell, and each file names the engines that produced it." }
+    },
+    {
+      "@type": "Question",
+      "name": "Where is my data kept?",
+      "acceptedAnswer": { "@type": "Answer", "text": "In one SQLite file on your own machine. Nothing here copies it anywhere, and there is no backup, so copying that file is your job." }
+    },
+    {
+      "@type": "Question",
+      "name": "Can I add a reading rule of my own?",
+      "acceptedAnswer": { "@type": "Answer", "text": "Yes. The corpus is editable, and the moment you change a row it is marked as yours: a later version can correct a default you never touched and will never overwrite one you chose. A rule you add with no golden file beside it is shown as UNVERIFIED and left out of the headline until somebody captures one." }
+    },
+    {
+      "@type": "Question",
+      "name": "Does it fix the file?",
+      "acceptedAnswer": { "@type": "Answer", "text": "No. It reads the file and tells you where two ways of reading it disagree, and stops there." }
+    }
+  ]
+}
+</script>
+
+<script src="flutter.js" defer></script>
+<script>
+  if (!window._flutter) { window._flutter = {}; }
+  _flutter.buildConfig = {"engineRevision":"c416acfeb8126e097f758c664aaa3da929e27da0","builds":[{"compileTarget":"dart2js","renderer":"canvaskit","mainJsPath":"main.dart.js"},{}],"useLocalCanvasKit":true};
+</script>
+<script>
+  // The loader needs _flutter.buildConfig, which only the generated
+  // flutter_bootstrap.js carries. scripts/build-web.sh lifts it out of that file
+  // and writes it into the placeholder above; without that step this page would
+  // load and show nothing but the text.
+  //
+  // canvasKitBaseUrl and fontFallbackBaseUrl are both pointed at this page's own
+  // directory. The first stops CanvasKit being fetched from a third party; the
+  // second stops the engine's font-fallback manager fetching a font from one,
+  // which it does without consulting any CSS. Pointed locally, a fallback font
+  // that is not vendored fails here rather than leaking the visit to anybody.
+  window.addEventListener('load', function () {
+    window._flutter.loader.load({
+      config: {
+        hostElement: document.querySelector('#flutter-app'),
+        canvasKitBaseUrl: "canvaskit/",
+        fontFallbackBaseUrl: "fonts/"
+      }
+    });
+  });
+</script>
+
+</body>
+</html>

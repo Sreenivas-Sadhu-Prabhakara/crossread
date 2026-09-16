@@ -1,67 +1,180 @@
-# Job pricing
+# crossread
 
-Price a job from a rate card you keep yourself: enter the lines, get a total,
-save the quote at the figure you gave the customer.
+Read one delimited file the way every system that will consume it reads it, and
+list the places where two of them disagree: the identifiers that merge into one
+another, the distinct count that moves, the column total that changes, and the
+rows a paginated reader would serve twice or never serve at all.
 
-It is one Go binary that serves a JSON API and the browser interface built into
-it, against one SQLite file it makes for you. Money is carried as whole paise and
-quantities as thousandths of a unit, so no figure on a quote has ever been
-through a floating-point number.
+It is one Go binary with two ways to run it. Name some files and it prints what
+diverges; start it with none and it serves a JSON API and a browser interface on
+localhost. Both read the same corpus, out of one SQLite file it makes for you.
+
+Nothing it does reaches a network.
 
 ## Run it
+
+Read some files:
+
+```
+go run ./backend/cmd/server orders.csv --key=order_id
+```
+
+Every finding is an aggregate over the file, anchored to the first row it covers,
+with the sentence about what it does not settle underneath:
+
+```
+orders.csv:2: rows   CR-KEY-MERGE  under "ieee754", 4 distinct keys collapse into 2 keys, so 4 rows end up sharing a key with a row that had a different one in the file
+        column:    order_id
+        | row 1 (line 2): "9007199254740993" ×1 + "9007199254740992" ×1 become one key over 2 rows
+        | row 3 (line 4): "1000000000000000001" ×1 + "1000000000000000002" ×1 become one key over 2 rows
+        leaves open: Which of the two readings is right for your data. It says two readers disagree about how many keys there are; it does not say the file is wrong, and it does not say the consumer is wrong.
+```
+
+To walk the keys as a paginated reader would, name the two rules separately —
+they are two different questions and they have two different answers:
+
+```
+go run ./backend/cmd/server orders.csv --page=split --order-by=ascii_ci --cursor-under=bytes_exact
+```
+
+It exits `0` when nothing diverged, `1` when something did, and `2` when it could
+not do the job at all.
+
+Serve the JSON API and the interface instead:
 
 ```
 go run ./backend/cmd/server
 ```
 
+The browser interface is built separately, by `scripts/build-web.sh`, which writes
+the published page into `docs/`. The binary serves whatever has been copied into
+`backend/cmd/server/webdist/`, and what is checked in there is a placeholder page
+that says so, so a fresh clone serves the API and nothing else.
+
 There is nothing to install and nothing to start first. The database is a single
 file, created on the first run under your own config directory
-(`~/Library/Application Support/<name>/<name>.db` on macOS, `~/.config/<name>/`
+(`~/Library/Application Support/crossread/crossread.db` on macOS, `~/.config/crossread/`
 on Linux); `--db /some/other/path.db` puts it wherever you like.
 
-The server applies any unapplied migrations, applies the reference seed, and
-only then starts listening on `127.0.0.1:8080`. A start that cannot migrate or
-seed exits non-zero rather than serving against a schema it is not sure of.
+The server applies any unapplied migrations, applies the reference seed, and only
+then does anything else. A start that cannot migrate or seed exits non-zero rather
+than working against a schema it is not sure of.
 
-To save a copy of your data, copy that file while the server is not running.
-There is no import and no restore button, so this is a copy you make and keep,
-not a backup the app manages.
+To save a copy of your data, copy that file while nothing is running. There is no
+import and no restore button, so this is a copy you make and keep, not a backup
+the app manages.
 
-To fill the database with sample jobs for a first look:
+To fill the database with sample runs for a first look:
 
 ```
 go run ./backend/cmd/server --seed=demo
 ```
 
-Every row it puts there is labelled `DEMO-` and the interface keeps a SAMPLE
-banner up while any of them are present. `DEMO-` is reserved: a job you save
-yourself is refused if it starts with it, so nothing real is ever shown to you
-as made up. There is no delete — the banner goes when you use a database file the
-sample rows were never applied to.
+Every run it puts there is labelled `DEMO-`, the files behind them are made up,
+and the interface keeps a SAMPLE banner up while any of them are present. `DEMO-`
+is reserved: a run you keep yourself is refused if its reference starts with it,
+so nothing of yours is ever shown to you as made up.
+
+## The corpus
+
+`db/seed/reference.sql` is the product. It carries one row per **consumer** — one
+way of reading a delimited file — and each consumer names three rules that are
+three separate questions:
+
+| Rule | The question it answers |
+|------|-------------------------|
+| value | How does a cell's text become a value, and what does that value look like written back out? |
+| identity | When do two key cells count as the same key? |
+| order | How are two keys put in order? |
+
+Keeping the last two apart is the whole reason the paginated walk can say
+anything true. A reader that orders on one rule and compares its cursor under
+another is the configuration that skips rows outright; a reader that merely
+believes a different order can serve a row twice and **cannot** skip one, and
+that is provable rather than lucky — the cursor is always a row of the page just
+served. Both claims are held by tests before either sentence is printed anywhere.
+
+Six consumers ship:
+
+| Consumer | What it is |
+|----------|------------|
+| `bytes_exact` | the bytes as they stand: a C-collation column, a hash join, two files compared with `cmp` |
+| `ascii_ci` | A-Z folded to a-z and every other byte left alone: SQLite's `NOCASE`, and older collations that fold the same way |
+| `int64` | a signed 64-bit whole number, and nothing read at all from a cell that is not one or does not fit |
+| `ieee754` | an IEEE-754 binary64 value, written back with the fewest digits that read as the same value |
+| `sig15` | the same, rounded to fifteen significant decimal digits with a half going away from zero |
+| `numeric2` | an exact decimal at two places, ties away from zero, refusing anything over sixteen digits to the left of the point |
+
+### What "verified" means here, and what it does not
+
+Each consumer carries a **golden file** in `backend/domain/testdata`, produced by
+running its stated rule through a second engine already on this machine —
+`python3` for the four numeric rules, the `sqlite3` shell for the two text ones —
+and recording only what the two engines agreed on. `scripts/capture_fixtures.sh`
+is that capture, and `backend/domain/fixtures_test.go` replays every captured case
+on every test run. Each file names the engines that produced it.
+
+Nothing was captured from a spreadsheet, a hosted warehouse or a database server,
+because none of those is on this machine. So no consumer wears a product's name
+and nothing anywhere says what a named product will do with your file. A consumer
+added with no golden file is labelled UNVERIFIED in the interface, its findings
+are shown but kept out of the headline, and a kept run carrying one is refused.
+
+### Why not just run the query twice?
+
+You can, and for one question you should. DuckDB will count distinct keys under
+two collations in about one line, free, local and offline:
+
+```sql
+SELECT count(DISTINCT k), count(DISTINCT k COLLATE NOCASE.NOACCENT)
+  FROM read_csv('f.csv', all_varchar=true);
+```
+
+It stops being the answer in three places. You have to already suspect the
+collation to test for it; you get a scalar rather than the merge groups that
+produced it; and it cannot model a reader it is not — it reads a long identifier
+as a `BIGINT`, so it can tell you what DuckDB does with it and never what a
+reader that keeps fifteen significant digits does with the same one.
+
+### The rules are yours
+
+`db/seed/reference.sql` also carries one row per finding this program is willing
+to make, each with its severity and a sentence saying what it does **not** settle.
+Nothing in that list is cited: it is this program's own words, and the interface
+and the published page both label it an editable default with no source.
+
+Re-grade a rule or switch it off and that row is marked as yours, permanently: a
+later version can correct a row you never touched and will never overwrite one you
+chose. A code with no active row reports nothing at all, so switching a rule off
+stops the findings it explained on the very next read.
 
 ## The two seed layers
 
-`db/seed/reference.sql` is the rate card and the whole-job settings the app is
-useless without. It is applied on every start. Each row it writes is marked
-`source = 'seed'`, and the moment you change a value through the app that row is
-marked `source = 'user'` and the seed never touches it again. So a later version
-can improve a default you never looked at without overwriting one you chose.
+`db/seed/reference.sql` is applied on every start. Each row it writes is marked
+`source = 'seed'`, and the moment you change one through the app that row is
+marked `source = 'user'` and the seed never touches it again.
 
-`db/seed/demo.sql` is sample jobs, applied only under `--seed=demo`.
+`db/seed/demo.sql` is three made-up files and the reports this program produced
+for them, applied only under `--seed=demo`. It is not typed out by hand: it is
+written by `go run ./backend/cmd/demoseed`, which runs the real engine over the
+three files through the real corpus, and a test in `backend/store` re-derives
+every finding in it from the bytes stored beside it on every run.
 
 ## Layout
 
 ```
-backend/domain/     the calculation: no SQL driver, no net/http, no database/sql
+backend/domain/     the reader and the comparison engine: no SQL driver, no net/http, no database/sql
 backend/store/      SQLite, migrations and seeding
 backend/api/        HTTP handlers, request shapes, validation
-backend/cmd/server/ flags and wiring
+backend/cmd/server/ flags, wiring, and the command-line mode
+backend/cmd/capture/    a development tool: reads the fixture cases with this build's engine
+backend/cmd/demoseed/   a development tool: writes db/seed/demo.sql
 db/migrations/      numbered SQL, forward only, applied in one transaction each
 db/seed/            reference.sql and demo.sql
-app/                the browser interface
-explainer/          the page that shows the arithmetic in full
-docs/               the built demo and its landing page
-scripts/            verify.sh, test.sh, build-web.sh, check_explainer.sh
+app/                the browser interface, and a Dart port of the engine for the published demonstration
+explainer/          the page that shows how the reading is done, in full
+docs/               the built demonstration and its landing page
+scripts/            verify.sh, test.sh, build-web.sh, check_explainer.sh, capture_fixtures.sh
 ```
 
 `scripts/verify.sh` is the gate: Go, Flutter, the built page in a real browser,
@@ -71,13 +184,15 @@ reader-facing pages. It prints `ALL VERIFY GREEN` only when every check passes.
 ## Honest limits
 
 <!-- limits:start -->
-- This tool prices a job from a rate card you keep yourself, and it cannot know what a job ought to cost.
-- Every rate it ships with is a round placeholder, not a researched market rate, and you are expected to replace each one with your own.
-- It does not raise an invoice, work out tax, track payments or keep a ledger.
-- It holds one shop's rate card and jobs, on one machine, with no account and no second person.
-- Your data lives in one SQLite file on your own machine, nothing here copies it anywhere, and there is no backup.
-- A price it has already quoted is a snapshot, so editing a rate afterwards does not move a quote you have already given someone.
-- It is wrong for any trade whose price is not a quantity times a rate: anything sold by negotiation, by weight band, or against a published tariff.
+- crossread reads one delimited file under the ways of reading it that its corpus names, and reports where two of them disagree. It never says which reading is the right one for your data.
+- It is not a prediction of what any named product will do with your file. Nothing in it was captured from a spreadsheet, a hosted warehouse or a database server, because none of those was on the machine it was built on.
+- A reading rule with no captured file behind it is labelled UNVERIFIED, its findings are kept out of the headline, and a run carrying one cannot be saved.
+- Every figure it produces is a count over the rows. There is no per-value inspector and there is not meant to be one, because a single cell has no divergence to report.
+- A page walk here is a walk over the distinct keys in your file under the two rules you name. It is not a measurement of a query you have running.
+- It carries no ICU collation and no locale data, so it says nothing about accent-insensitive or language-specific ordering.
+- It reads your file with one reader and reports when the strict form of that reader refuses the file, rather than choosing for you what the file means.
+- It repairs nothing. There is no fix, no rewrite and no corrected file: it reads what you gave it and tells you, and the editing is yours.
+- Your files and your kept runs live in one SQLite file on your own machine, nothing here copies it anywhere, and there is no backup.
 <!-- limits:end -->
 
 ## Licence

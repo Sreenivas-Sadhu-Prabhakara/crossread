@@ -3,264 +3,478 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>How a job quote is worked out</title>
-<meta name="description" content="Every formula the job-pricing tool uses, with a worked example you can follow on paper.">
+<title>crossread, explained — how one file is read several ways at once</title>
+<meta name="description" content="How crossread reads a delimited file under several stated reading rules at once, what each rule is, where each one was captured from, and what every finding does not settle. Written out in full, with a worked example you can follow line by line.">
 <style>
   :root{
-    --bg:#f7f7f4; --card:#ffffff; --ink:#16201b; --muted:#54635b;
-    --line:#e0e5e1; --accent:#eef3ee; --mark:#8a5b00;
+    --bg:#f3f6f4; --card:#ffffff; --ink:#16201c; --muted:#52605a;
+    --brand:#115e4c; --line:#dee5e1; --code:#e9f1ee; --gutter:#576660;
+    --flag:#7a4600;
   }
   @media (prefers-color-scheme:dark){
-    :root{ --bg:#101513; --card:#171e1a; --ink:#e7eee9; --muted:#9aaca2;
-           --line:#253029; --accent:#182320; --mark:#e0b25a; }
+    :root{ --bg:#111614; --card:#1b2220; --ink:#e9efec; --muted:#aebcb5;
+           --brand:#7fd4b8; --line:#27312d; --code:#14201c; --gutter:#a3b2ab;
+           --flag:#f0be85; }
   }
   *{box-sizing:border-box}
   html,body{margin:0}
   body{background:var(--bg); color:var(--ink);
-       font:17px/1.6 Georgia,"Iowan Old Style","Times New Roman",serif;
+       font:16px/1.65 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
        font-variant-numeric:tabular-nums}
-  main{max-width:46rem; margin:0 auto; padding:0 1.2rem 5rem}
-  header{padding:3.5rem 0 1.5rem; border-bottom:1px solid var(--line)}
-  h1{font-size:2.1rem; line-height:1.2; margin:0 0 .4rem}
-  h2{font-size:1.35rem; margin:2.6rem 0 .6rem}
-  h3{font-size:1.05rem; margin:1.6rem 0 .4rem;
-     font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-  p,li{margin:.7rem 0}
-  .lede{color:var(--muted); font-size:1.12rem}
-  .card{background:var(--card); border:1px solid var(--line); border-radius:.6rem;
-        padding:1rem 1.2rem; margin:1.2rem 0}
-  table{border-collapse:collapse; margin:1rem 0; font-size:.95rem}
-  th,td{border-bottom:1px solid var(--line); padding:.45rem .7rem; text-align:left;
-        vertical-align:top}
-  th{font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
-     font-size:.8rem; letter-spacing:.04em; text-transform:uppercase; color:var(--muted)}
+  .wrap{max-width:52rem; margin:0 auto; padding:0 1.25rem 5rem}
+  header{padding:3.5rem 0 1rem}
+  h1{font-size:2.2rem; line-height:1.15; letter-spacing:-.02em; margin:.2em 0 .3em}
+  h2{font-size:1.4rem; margin:2.8rem 0 .5rem; border-top:1px solid var(--line); padding-top:1.6rem}
+  h3{font-size:1.05rem; margin:1.6rem 0 .3rem}
+  .lede{color:var(--muted); font-size:1.1rem}
+  section{margin:0}
+  pre{background:var(--code); border:1px solid var(--line); border-radius:.6rem;
+      padding:.9rem 1rem; overflow-x:auto;
+      font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace; font-size:.85rem; line-height:1.55}
+  pre .g{color:var(--gutter)}
+  code{background:var(--code); padding:.1rem .35rem; border-radius:.25rem;
+       font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace; font-size:.9em}
+  table{border-collapse:collapse; width:49.5rem; max-width:49.5rem; font-size:.95rem; margin:.8rem 0}
+  th,td{border-bottom:1px solid var(--line); padding:.45rem .5rem; text-align:left; vertical-align:top}
   td.n,th.n{text-align:right; white-space:nowrap}
-  code,.f{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace; font-size:.92em}
-  .f{background:var(--accent); padding:.12rem .35rem; border-radius:.25rem}
-  .formula{background:var(--accent); border-left:.2rem solid var(--line);
-           padding:.8rem 1rem; margin:.9rem 0; overflow-x:auto}
-  .tag{font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
-       font-size:.72rem; letter-spacing:.03em; text-transform:uppercase;
-       color:var(--mark); white-space:nowrap}
-  footer{margin-top:3rem; padding-top:1.2rem; border-top:1px solid var(--line);
-         color:var(--muted); font-size:.92rem}
-  ul{padding-left:1.2rem}
+  blockquote{margin:.6rem 0; padding:.5rem .9rem; border-left:3px solid var(--brand);
+             color:var(--ink); background:var(--card)}
+  .prov{display:inline-block; font-size:.72rem; font-weight:700; letter-spacing:.04em;
+        text-transform:uppercase; border:1px solid currentColor; border-radius:999px;
+        padding:.05rem .45rem; vertical-align:.08em}
+  [data-prov]{font-weight:600}
+  pre[data-prov]{font-weight:400}
+  ul{padding-left:1.15rem}
+  li{margin:.45rem 0}
+  a{color:var(--brand)}
+  footer{color:var(--muted); font-size:.88rem; padding:2.5rem 0 0;
+         border-top:1px solid var(--line); margin-top:3rem}
 </style>
 </head>
 <body>
-<main>
+<div class="wrap">
 
 <header>
-  <h1>How a job quote is worked out</h1>
-  <p class="lede">This is the whole arithmetic, written out. Nothing below is
-  hidden inside the program: if you have a pen and the rate card, you can get the
-  same number the screen gets.</p>
+  <h1>crossread, explained</h1>
+  <p class="lede">What it reads, which ways of reading it knows, where each of
+  those came from, and what every finding leaves you not knowing. Written out in
+  full so you can check it against your own file yourself.</p>
 </header>
 
+<!-- 1. the problem, in the vocabulary of the people who have it ------------->
 <section data-section="problem">
-  <h2>The problem</h2>
+<h2>The problem</h2>
 
-  <p>A customer stands at the counter and asks what the wall unit will cost. You
-  know the job: three sheets of board, about four and a half hours on it, and the
-  visible edges finished. You work it out on the back of a card while they wait.</p>
+<p>You export a table to a delimited file and hand it on. The file opens. The
+row count is right. A fortnight later the reconciliation is short, and nobody
+can say why, because the file still opens and the row count is still right.</p>
 
-  <p>The next week the same customer comes back for a second, identical unit, and
-  the number you give them is different. Not because anything changed, but because
-  the first time you counted four hours and the second time five, and because the
-  edging was eighteen feet both times but you only charged for it once.</p>
+<p>Here is the sample file this page works through. It is an order export, six
+lines long, and nothing about it looks wrong:</p>
 
-  <p>The arithmetic is not hard. Doing the same arithmetic the same way, twice,
-  with somebody waiting, is hard. That is the whole of what this tool does.</p>
+<pre data-prov="own"><span class="g">1</span>  order_id,customer,amount
+<span class="g">2</span>  9007199254740993,Sample Trading,1.005
+<span class="g">3</span>  9007199254740992,SAMPLE TRADING,2.675
+<span class="g">4</span>  1000000000000000001,Made Up Supplies,10.00
+<span class="g">5</span>  1000000000000000002,made up supplies,0.1
+<span class="g">6</span>  7,Not A Real Firm,0.2</pre>
 
-  <div class="card">
-    <h3>The wall unit, priced</h3>
-    <table>
-      <tr>
-        <th>Line</th><th>Quantity</th><th class="n">Unit rate</th><th class="n">Amount</th>
-      </tr>
-      <tr>
-        <td>Sheet material</td>
-        <td><span data-prov="own">3.000 sheet</span></td>
-        <td class="n"><span data-prov="default" data-repro="rate:material_sheet:rate">&#8377;1,200.00</span></td>
-        <td class="n"><span data-prov="default" data-repro="job:DEMO-0001:line1:amount">&#8377;3,600.00</span></td>
-      </tr>
-      <tr>
-        <td>Labour, per hour</td>
-        <td><span data-prov="own">4.500 hour</span></td>
-        <td class="n"><span data-prov="default" data-repro="rate:labour_hour:rate">&#8377;250.00</span></td>
-        <td class="n"><span data-prov="default" data-repro="job:DEMO-0001:line2:amount">&#8377;1,125.00</span></td>
-      </tr>
-      <tr>
-        <td>Edge finishing, per running foot</td>
-        <td><span data-prov="own">18.000 running ft</span></td>
-        <td class="n"><span data-prov="default" data-repro="rate:edge_finish_ft:rate">&#8377;40.00</span></td>
-        <td class="n"><span data-prov="default" data-repro="job:DEMO-0001:line3:amount">&#8377;720.00</span></td>
-      </tr>
-      <tr>
-        <td colspan="3"><b>Total</b></td>
-        <td class="n"><b><span data-prov="default" data-repro="job:DEMO-0001:total">&#8377;5,445.00</span></b></td>
-      </tr>
-    </table>
-    <p class="lede">The quantities are yours. The three unit rates are the
-    placeholders the tool ships with, and you are meant to replace them with your
-    own before you quote anybody.</p>
-  </div>
+<p>Read the first two order ids. They differ in their last digit, so the file
+has two orders. Read them again as a binary floating-point number — which is
+what a great many readers do with a column of digits — and they are the same
+number, so there is one order and one of the amounts has vanished. Read them a
+third time into a fixed-point column of the commonest declared money shape and
+the third and fourth ids do not fit at all, so two of the rows never arrive.</p>
+
+<p>Nothing in the file says which of those is the right reading. Nothing can:
+the file carries digits, and what a digit means is decided by whatever reads
+it. What crossread does is read the file every way its corpus names, at once,
+and list the places where two of those ways disagree.</p>
+
+<p>It never says which reading is right. That is not modesty, it is the shape of
+the problem: both readers are correct about themselves.</p>
 </section>
 
+<!-- 2. the math, in full --------------------------------------------------->
 <section data-section="math">
-  <h2>The math, in full</h2>
+<h2>How the reading is done, in full</h2>
 
-  <p>Five steps, in this order. Nothing else happens.</p>
+<p>There is a chain of six steps, and every finding in a report is the output of
+one of them. You can follow the chain by hand on the file above.</p>
 
-  <h3>1. The billed quantity</h3>
+<h3>Step one — read the file into rows, keeping every position</h3>
+<p>The service reads the file with the delimited reader in the Go standard
+library, and every finding's line number is that reader's own, carried through
+rather than counted again afterwards. The reader documents its numbering:</p>
+<blockquote data-prov="cited" data-cite="the Go standard library, src/encoding/csv/reader.go">Numbering
+of lines and columns starts at 1; columns are counted in bytes, not runes.
+— the Go standard library, src/encoding/csv/reader.go</blockquote>
+<p>An anchor that points at the wrong line is a false statement, and the one way
+to be sure is never to recompute the number.</p>
 
-  <p>Each rate on your card carries three limits: the smallest quantity it is ever
-  billed at, the step it is billed in, and the largest quantity one line of it can
-  carry. What you type is turned into what you bill like this:</p>
+<h3>Step two — give the file to every consumer in the corpus</h3>
+<p>A <em>consumer</em> is one way of reading the file, and it names three rules
+that are three separate questions:</p>
+<table>
+  <tr><th>Rule</th><th>The question it answers</th></tr>
+  <tr><td>value</td><td>How does a cell's text become a value, and what does that value look like written back out?</td></tr>
+  <tr><td>identity</td><td>When do two key cells count as the same key?</td></tr>
+  <tr><td>order</td><td>How are two keys put in order?</td></tr>
+</table>
+<p>Keeping the last two apart is not tidiness. A reader that pages through a
+table by ordering on one rule and comparing its cursor under another is the
+configuration that skips rows outright, and a corpus that modelled identity and
+order as one thing could not describe it. That is step six.</p>
 
-  <div class="formula">
-<code>billed = round_up(requested, step)<br>
-if billed &lt; minimum: billed = minimum<br>
-if billed &gt; maximum: billed = maximum<br>
-if billed &#8804; 0: nothing is billable</code>
-  </div>
+<h3>Step three — group the keys, and count them</h3>
+<p>Under each consumer's identity rule, the key cells are grouped. A group with
+more than one byte-distinct key in it is a <em>merge group</em>: keys the file
+keeps apart and that consumer does not. The distinct count is then the number of
+groups, and the drop from the file's own distinct count is split into the part
+lost to merges and the part lost to keys the consumer refuses outright, because
+those are different problems with the same arithmetic.</p>
 
-  <p>Each rule that fires clears the flag of the rule before it, because only the
-  last rule to touch the number decided it. Whichever one decided it is named on
-  the line, so a quantity that was moved is never shown as if you had typed it.</p>
+<h3>Step four — read every numeric column, and compare the numbers</h3>
+<p>A cell is <em>rewritten</em> when the consumer would write it back out as a
+different NUMBER, never when it merely writes it differently. The comparison is
+on an exact decimal held as digits and a power of ten, so a consumer that turns
+<code>1.10</code> into <code>1.1</code> has changed nothing, and one that turns
+<code>9007199254740993</code> into <code>9007199254740992</code> has. The
+examples are ranked by how few leading significant digits the two numbers still
+share, so the worst case is shown first rather than the first one met.</p>
 
-  <p>Labour here is billed in steps of half an hour. Ask for
-  <span class="f" data-prov="own">2.200</span> hours and you are billed
-  <span class="f" data-repro="job:DEMO-0003:line1:billed">2.500</span>, and the
-  line says so.</p>
+<h3>Step five — add each column up, under each consumer that can</h3>
+<p>The answers are compared as numbers and not as text, so a whole-number
+<code>100</code> and a fixed-point <code>100.00</code> do not count as a
+disagreement. A consumer that cannot read part of a column has no total at all,
+rather than a total of the part it could read: adding up what is left and
+calling it the column's total would be the same mistake with a number attached.</p>
 
-  <h3>2. The line amount</h3>
-
-  <p>Quantities are carried as thousandths of a unit and money as whole paise, so
-  the multiplication is done in whole numbers and divided back down:</p>
-
-  <div class="formula">
-<code>amount_paise = billed_thousandths &#215; rate_paise / 1000</code>
-  </div>
-
-  <p>That division truncates. Any fraction of a paisa is dropped rather than
-  rounded up, so the computed amount is never more than the exact product.</p>
-
-  <h3>3. The subtotal</h3>
-
-  <div class="formula"><code>subtotal = sum of the amounts of the billable lines</code></div>
-
-  <p>A line with nothing billable on it contributes nothing and is not counted. If
-  no line on the job is billable, there is no subtotal and no price: the screen
-  says so instead of showing a total of zero.</p>
-
-  <h3>4. The minimum charge</h3>
-
-  <p>One setting on your card is the least you will take for turning the machine
-  on at all. It is applied to the job, never to a line:</p>
-
-  <div class="formula">
-<code>total = subtotal<br>
-if subtotal &lt; minimum_job_charge: total = minimum_job_charge</code>
-  </div>
-
-  <p>An hour of labour on its own comes to
-  <span data-prov="default" data-repro="job:DEMO-0002:subtotal">&#8377;250.00</span>,
-  which is under the shipped minimum of
-  <span data-prov="default" data-repro="job:DEMO-0002:minimumCharge">&#8377;500.00</span>,
-  so the job is quoted at
-  <span data-prov="default" data-repro="job:DEMO-0002:total">&#8377;500.00</span>
-  and the quote says the minimum was what decided it.</p>
-
-  <h3>5. How long the price stands</h3>
-
-  <div class="formula"><code>valid_until = job_date + validity_days</code></div>
-
-  <p>The other whole-job setting is how many days a quoted price stays good for.
-  It is plain calendar addition.</p>
-
-  <h3>A third worked example</h3>
-
-  <p>Two and a bit hours plus one local delivery, with the half-hour step doing
-  the only adjustment:</p>
-
-  <table>
-    <tr><th>Line</th><th>Asked for</th><th>Billed</th><th class="n">Unit rate</th><th class="n">Amount</th></tr>
-    <tr>
-      <td>Labour, per hour</td><td><span data-prov="own">2.200 hour</span></td><td><span data-prov="own">2.500 hour</span></td>
-      <td class="n"><span data-prov="default">&#8377;250.00</span></td>
-      <td class="n"><span data-prov="default" data-repro="job:DEMO-0003:line1:amount">&#8377;625.00</span></td>
-    </tr>
-    <tr>
-      <td>Local delivery, per trip</td><td><span data-prov="own">1.000 trip</span></td><td><span data-prov="own">1.000 trip</span></td>
-      <td class="n"><span data-prov="default" data-repro="rate:delivery_local:rate">&#8377;300.00</span></td>
-      <td class="n"><span data-prov="default">&#8377;300.00</span></td>
-    </tr>
-    <tr>
-      <td colspan="4"><b>Total, above the minimum, so the subtotal stands</b></td>
-      <td class="n"><b><span data-prov="default" data-repro="job:DEMO-0003:total">&#8377;925.00</span></b></td>
-    </tr>
-  </table>
-
-  <p>Every figure in the three tables above is marked in the page source with the
-  name of the thing that produces it, and a script in the repository starts the
-  service against the sample data and checks each one still matches. A number in
-  this explainer that the program no longer produces is a build failure, not a
-  stale sentence.</p>
-</section>
-
-<section data-section="provenance">
-  <h2>Where each number comes from</h2>
-
-  <p>Every figure on this page is one of two kinds, and the page says which.</p>
-
-  <table>
-    <tr><th>Label</th><th>Means</th></tr>
-    <tr>
-      <td><span class="tag">your own data</span></td>
-      <td>A quantity or a rate you typed. The tool has no opinion about it.</td>
-    </tr>
-    <tr>
-      <td><span class="tag">editable default, uncited</span></td>
-      <td>A figure the tool ships with. It is a round placeholder chosen to be
-      obviously a placeholder, not a researched or surveyed rate, and it is meant
-      to be replaced.</td>
-    </tr>
-  </table>
-
-  <p>There is no third kind on this page, because nothing here is a cited figure.
-  The tool ships no researched rates and quotes no source for a price. Where a
-  figure was computed from a mixture, it takes the weaker of its parts: a total
-  built on a shipped placeholder is itself a shipped placeholder, however many of
-  your own quantities went into it. That is why every amount in the worked
-  examples is marked as a default and not as your data.</p>
-
-  <p>On the rate card screen each row says whether it is still the shipped
-  default or your own figure, and the moment you change a row it becomes yours
-  permanently. A later version of the tool may improve a default you never
-  touched; it will not touch one you chose.</p>
-
-  <h2>Honest limits</h2>
-</section>
-
-<ul data-section="limits">
-  <li>This tool prices a job from a rate card you keep yourself, and it cannot know what a job ought to cost.</li>
-  <li>Every rate it ships with is a round placeholder, not a researched market rate, and you are expected to replace each one with your own.</li>
-  <li>It does not raise an invoice, work out tax, track payments or keep a ledger.</li>
-  <li>It holds one shop's rate card and jobs, on one machine, with no account and no second person.</li>
-  <li>Your data lives in one SQLite file on your own machine, nothing here copies it anywhere, and there is no backup.</li>
-  <li>A price it has already quoted is a snapshot, so editing a rate afterwards does not move a quote you have already given someone.</li>
-  <li>It is wrong for any trade whose price is not a quantity times a rate: anything sold by negotiation, by weight band, or against a published tariff.</li>
+<h3>Step six — walk the keys as a paginated reader would</h3>
+<p>This is the step with two answers, and they are different answers.</p>
+<ul>
+  <li><b>One rule, and a reader that believes another.</b> The query orders and
+  compares its cursor under the same rule; the reader that consumes the pages
+  believes a different rule and so picks the wrong row of the page as the last
+  one. A key can then be served twice. It <em>cannot</em> be skipped, and that is
+  provable rather than lucky: the cursor is always a key of the page just
+  served, so its place in the query's own order is at or before the end of that
+  page, and the next page therefore starts at or before the true boundary.</li>
+  <li><b>Two rules in one query.</b> The <code>ORDER BY</code> uses one rule and
+  the <code>where key &gt; cursor</code> comparison uses another. A key the first
+  rule places after the cursor can be placed before it by the second, and then no
+  page ever contains it. This is the configuration that skips rows.</li>
 </ul>
+<p>The claim in the first of those is held by a test that walks a few hundred
+corpora of every shape and page size and asserts that no key is ever missed —
+and, in the same test, that some of those walks did serve a key twice, so it
+cannot pass on a walk that does nothing.</p>
 
-<footer data-section="no-leak">
-  <p>This page exists to be checked against, not to sell anything. It carries no
-  tracking, no analytics and no fonts or scripts fetched from anywhere else; the
-  only thing it links to is the tool it describes. Nothing on it is a claim about
-  how many people use the tool, or how well, because there is no honest way to
-  put a number on either.</p>
+<h3>The corpus has the last word</h3>
+<p>Every raw finding is looked up in the rule corpus. A code that is not in it,
+or whose rule has been switched off, is dropped. A code that is in it takes that
+rule's severity, its wording and its sentence about what the finding does not
+settle. That is why switching a rule off in the interface stops the findings it
+explained on the very next read, with no new version of this program.</p>
+
+<h3>The worked example</h3>
+<p>Running the file above through those steps gives
+<span data-repro="run:DEMO-0001:findings" data-prov="own">19</span> findings over
+<span data-repro="run:DEMO-0001:rows" data-prov="own">5</span> rows of
+<span data-repro="run:DEMO-0001:columns" data-prov="own">3</span> columns, keyed
+on <span data-repro="run:DEMO-0001:keyColumn" data-prov="own">order_id</span>,
+separated by <span data-repro="run:DEMO-0001:delimiter" data-prov="own">comma</span>,
+against <span data-repro="corpus:consumers" data-prov="default">6</span>
+consumers of which <span data-repro="corpus:verified" data-prov="default">6</span>
+carry a captured file. The file has
+<span data-repro="run:DEMO-0001:distinctKeys" data-prov="own">5</span>
+byte-distinct keys. Four of the findings:</p>
+
+<table>
+  <tr><th class="n">Row</th><th>Rule</th><th>Consumer</th><th class="n">Rows</th><th>What was found</th></tr>
+  <tr>
+    <td class="n"><span data-repro="run:DEMO-0001:f3:row" data-prov="own">1</span></td>
+    <td><code data-repro="run:DEMO-0001:f3:code">CR-KEY-MERGE</code></td>
+    <td><code data-repro="run:DEMO-0001:f3:consumer">ieee754</code></td>
+    <td class="n"><span data-repro="run:DEMO-0001:f3:rows" data-prov="own">4</span></td>
+    <td>four ids become two, so four rows share a key with a row that had a different one</td>
+  </tr>
+  <tr>
+    <td class="n"><span data-repro="run:DEMO-0001:f6:row" data-prov="own">3</span></td>
+    <td><code data-repro="run:DEMO-0001:f6:code">CR-KEY-REJECTED</code></td>
+    <td><code data-repro="run:DEMO-0001:f6:consumer">numeric2</code></td>
+    <td class="n"><span data-repro="run:DEMO-0001:f6:rows" data-prov="own">2</span></td>
+    <td>two ids will not fit the declared column, so those rows never arrive</td>
+  </tr>
+  <tr>
+    <td class="n"><span data-repro="run:DEMO-0001:f8:row" data-prov="own">1</span></td>
+    <td><code data-repro="run:DEMO-0001:f8:code">CR-TOTAL-DIVERGES</code></td>
+    <td><code data-repro="run:DEMO-0001:f8:consumer">ieee754</code></td>
+    <td class="n"><span data-repro="run:DEMO-0001:f8:rows" data-prov="own">5</span></td>
+    <td>the amount column adds up to three different answers</td>
+  </tr>
+  <tr>
+    <td class="n"><span data-repro="run:DEMO-0001:f9:row" data-prov="own">3</span></td>
+    <td><code data-repro="run:DEMO-0001:f9:code">CR-CELL-ROUNDED</code></td>
+    <td><code data-repro="run:DEMO-0001:f9:consumer">sig15</code></td>
+    <td class="n"><span data-repro="run:DEMO-0001:f9:rows" data-prov="own">4</span></td>
+    <td>four ids come back as a different number from the one the file spells</td>
+  </tr>
+</table>
+
+<p>The merge is the one to read twice. What the report says of it, word for
+word:</p>
+<blockquote data-repro="run:DEMO-0001:f3:detail" data-prov="own">under "ieee754", 4 distinct keys collapse into 2 keys, so 4 rows end up sharing a key with a row that had a different one in the file</blockquote>
+<p>and beside it, in the same report, what it does not settle: which of the two
+readings is right for your data. It says two readers disagree about how many
+keys there are. It does not say the file is wrong, and it does not say the
+consumer is wrong.</p>
+
+<h3>The paginated walk, on the second sample file</h3>
+<p>The second sample is five keys — apple, Banana, Cherry, date, Elder — paged
+<span data-repro="run:DEMO-0003:pageSize" data-prov="own">2</span> at a time,
+ordered under the ASCII case-insensitive rule and with the cursor compared under
+the byte-exact one. That is the two-rule configuration, and it produces
+<span data-repro="run:DEMO-0003:findings" data-prov="own">3</span> findings:</p>
+<table>
+  <tr><th>Rule</th><th class="n">Row</th><th class="n">Line</th><th>What was found</th></tr>
+  <tr>
+    <td><code data-repro="run:DEMO-0003:f1:code">CR-PAGE-DUPLICATE</code></td>
+    <td class="n"><span data-repro="run:DEMO-0003:f1:row" data-prov="own">1</span></td>
+    <td class="n"><span data-repro="run:DEMO-0003:f1:line" data-prov="own">2</span></td>
+    <td>apple is served on more than one page</td>
+  </tr>
+  <tr>
+    <td><code data-repro="run:DEMO-0003:f2:code">CR-PAGE-SKIP</code></td>
+    <td class="n"><span data-repro="run:DEMO-0003:f2:row" data-prov="own">5</span></td>
+    <td class="n"><span data-repro="run:DEMO-0003:f2:line" data-prov="own">6</span></td>
+    <td>Elder is never served at all</td>
+  </tr>
+  <tr>
+    <td><code data-repro="run:DEMO-0003:f3:code">CR-ORDER-DISCORDANT</code></td>
+    <td class="n"><span data-repro="run:DEMO-0003:f3:row" data-prov="own">1</span></td>
+    <td class="n"><span data-repro="run:DEMO-0003:f3:line" data-prov="own">2</span></td>
+    <td>the two rules put the same keys in a different order</td>
+  </tr>
+</table>
+<p>Switch that same file to the one-rule configuration and the skipped key comes
+back: only the duplicate remains, and the report says on the line itself that in
+that configuration a key can be served twice and cannot be skipped.</p>
+
+<h3>One file that says nothing</h3>
+<p>The third sample breaks nothing at all, and the report for it says so with
+<span data-repro="run:DEMO-0002:findings" data-prov="own">0</span> findings over
+<span data-repro="run:DEMO-0002:rows" data-prov="own">3</span> rows, rather than
+showing an empty list. A file with fewer than two rows under its header gets a
+different answer again — there is no corpus to aggregate over, so nothing is
+compared and the report says that instead of reporting a clean file.</p>
+</section>
+
+<!-- 3. provenance, per number ---------------------------------------------->
+<section data-section="provenance">
+<h2>Where every number on this page comes from</h2>
+
+<p>Three labels, and every figure above carries exactly one of them.</p>
+
+<table>
+  <tr><th>Label</th><th>What it means</th></tr>
+  <tr>
+    <td><span class="prov">your own data</span></td>
+    <td>A number that comes out of the file you gave it: a row number, a count of
+    keys, a count of findings. It is true of that file and of nothing else.</td>
+  </tr>
+  <tr>
+    <td><span class="prov">editable default, uncited</span></td>
+    <td>A figure this program ships and you can change. It is drawn from nothing
+    and presented as nothing.</td>
+  </tr>
+  <tr>
+    <td><span class="prov">cited source</span></td>
+    <td>A sentence quoted from a source, with that source named beside it. There
+    are exactly two on this page, and they are both below.</td>
+  </tr>
+</table>
+
+<h3>The reading rules: captured, not cited</h3>
+<p>The corpus ships
+<span data-repro="corpus:consumers" data-prov="default">6</span> consumers, and
+none of them is a citation. Each one states a reading rule in words and carries
+a golden file beside it, recording what a second engine — already on the machine
+this was built on — made of the same inputs under the same rule. The test suite
+replays every captured case on every run.</p>
+
+<table>
+  <tr><th>Consumer</th><th>value</th><th>identity</th><th>order</th><th>captured with</th></tr>
+  <tr>
+    <td><code>bytes_exact</code></td>
+    <td><code data-repro="consumer:bytes_exact:valueRegime">text</code></td>
+    <td><code data-repro="consumer:bytes_exact:identityRegime">exact</code></td>
+    <td><code data-repro="consumer:bytes_exact:orderRegime">bytes</code></td>
+    <td><span data-repro="consumer:bytes_exact:capturedBy" data-prov="default">go1.26.0 (this build) and sqlite3 3.51.0</span></td>
+  </tr>
+  <tr>
+    <td><code>ascii_ci</code></td>
+    <td><code data-repro="consumer:ascii_ci:valueRegime">text</code></td>
+    <td><code data-repro="consumer:ascii_ci:identityRegime">ascii_fold</code></td>
+    <td><code data-repro="consumer:ascii_ci:orderRegime">ascii_fold</code></td>
+    <td><span data-repro="consumer:ascii_ci:capturedBy" data-prov="default">go1.26.0 (this build) and sqlite3 3.51.0</span></td>
+  </tr>
+  <tr>
+    <td><code>int64</code></td>
+    <td><code data-repro="consumer:int64:valueRegime">int64</code></td>
+    <td><code data-repro="consumer:int64:identityRegime">value</code></td>
+    <td><code data-repro="consumer:int64:orderRegime">value</code></td>
+    <td><span data-repro="consumer:int64:capturedBy" data-prov="default">go1.26.0 (this build) and python3 3.14.7</span></td>
+  </tr>
+  <tr>
+    <td><code>ieee754</code></td>
+    <td><code data-repro="consumer:ieee754:valueRegime">ieee754</code></td>
+    <td><code data-repro="consumer:ieee754:identityRegime">value</code></td>
+    <td><code data-repro="consumer:ieee754:orderRegime">value</code></td>
+    <td><span data-repro="consumer:ieee754:capturedBy" data-prov="default">go1.26.0 (this build) and python3 3.14.7</span></td>
+  </tr>
+  <tr>
+    <td><code>sig15</code></td>
+    <td><code data-repro="consumer:sig15:valueRegime">sig15</code></td>
+    <td><code data-repro="consumer:sig15:identityRegime">value</code></td>
+    <td><code data-repro="consumer:sig15:orderRegime">value</code></td>
+    <td><span data-repro="consumer:sig15:capturedBy" data-prov="default">go1.26.0 (this build) and python3 3.14.7</span></td>
+  </tr>
+  <tr>
+    <td><code>numeric2</code></td>
+    <td><code data-repro="consumer:numeric2:valueRegime">fixed_2dp</code></td>
+    <td><code data-repro="consumer:numeric2:identityRegime">value</code></td>
+    <td><code data-repro="consumer:numeric2:orderRegime">value</code></td>
+    <td><span data-repro="consumer:numeric2:capturedBy" data-prov="default">go1.26.0 (this build) and python3 3.14.7</span></td>
+  </tr>
+</table>
+
+<p>Read the right-hand column again. It says what the claim rests on, and just as
+importantly what it does not: no spreadsheet, no hosted warehouse and no database
+server was run, because none of them was on the machine this was built on. So no
+consumer here wears a product's name, and nothing on this page says what any
+product would do with your file. A consumer added without a captured file is
+labelled UNVERIFIED in the interface, its findings are left out of the headline,
+and a kept run carrying one is refused.</p>
+
+<h3>The two cited sentences</h3>
+<p>Both are doc comments in the Go standard library, which is the reader this
+program actually uses, and a test in the source finds each one in the file it
+comes from on every run. The first is quoted in step one above. The second says
+what the shortest form of a floating-point number is, which is the form the
+<code>ieee754</code> consumer writes a number back out in:</p>
+<blockquote data-prov="cited" data-cite="the Go standard library, src/strconv/number.go">The
+special precision -1 uses the smallest number of digits necessary such that
+ParseFloat will return f exactly.
+— the Go standard library, src/strconv/number.go</blockquote>
+<p>Everything else this program ships is an editable default with no source. The
+rule corpus — <span data-repro="corpus:rules" data-prov="default">17</span> rows,
+of which <span data-repro="corpus:rulesActive" data-prov="default">17</span> are
+in use — is this program's own words for the things it is willing to say, and
+the severity on each row is a judgement about how much a divergence costs the
+reader rather than a fact about anything.</p>
+
+<h3>The six uncited settings</h3>
+<p>These are drawn from nothing and are not presented as if they were. They keep
+a report readable and a run bounded, they can all be changed, and changing one
+marks it as yours for good.</p>
+<table>
+  <tr><th>Setting</th><th class="n">Ships at</th><th>What it does</th></tr>
+  <tr>
+    <td>Most findings one report carries</td>
+    <td class="n"><span data-repro="setting:max_findings_per_report:value" data-prov="default">500</span></td>
+    <td>A longer report is cut, and the report says it was cut. A short list shown
+    as a whole one would be worse than no list.</td>
+  </tr>
+  <tr>
+    <td>Largest file it will read</td>
+    <td class="n"><span data-repro="setting:max_file_bytes:value" data-prov="default">2000000</span></td>
+    <td>A file over this is not read at all, and the report says so rather than
+    reporting nothing found.</td>
+  </tr>
+  <tr>
+    <td>Most rows one run reads</td>
+    <td class="n"><span data-repro="setting:max_rows:value" data-prov="default">200000</span></td>
+    <td>Over this the file is refused rather than truncated: an aggregate over
+    part of a file, presented as an aggregate over the file, is a wrong answer.</td>
+  </tr>
+  <tr>
+    <td>Examples a finding shows</td>
+    <td class="n"><span data-repro="setting:example_keys_per_finding:value" data-prov="default">5</span></td>
+    <td>How many rows are named under each finding. The count above them is
+    always the whole count.</td>
+  </tr>
+  <tr>
+    <td>Keys per page in a walk</td>
+    <td class="n"><span data-repro="setting:page_size:value" data-prov="default">100</span></td>
+    <td>What the paginated walk uses when nobody says otherwise.</td>
+  </tr>
+  <tr>
+    <td>Most keys one walk covers</td>
+    <td class="n"><span data-repro="setting:page_walk_max_keys:value" data-prov="default">5000</span></td>
+    <td>Over this the walk is not run at all and the report says so, rather than
+    walking part of the file and calling it the file.</td>
+  </tr>
+</table>
+
+<h3>What happens when a better default ships</h3>
+<p>Every row arrives marked as shipped. Change one, or switch it off, and that row
+is marked as yours, permanently. A later version of this program can correct a
+row you never touched, and will never overwrite one you chose. Nothing anywhere
+puts a row back under its control.</p>
+<p>A run you have already kept is a snapshot as well: it keeps the file it was
+read from and the wording the rules had on the day, so editing a rule changes
+what the next run says and never what an old one said.</p>
+
+<h3>Why not run the query twice instead?</h3>
+<p>For one question you should, and it is cheaper. DuckDB will count distinct
+keys under two collations in about one line, free, local and offline. It stops
+being the answer in three places, and they are worth stating plainly: you have to
+already suspect a collation to test for it, you get a scalar rather than the
+merge groups that produced it, and it cannot model a reader it is not — so it
+can tell you what DuckDB does with a long identifier, and not what a reader that
+keeps fifteen significant digits does with the same one.</p>
+</section>
+
+<!-- 4. honest limits ------------------------------------------------------->
+<section>
+<h2>Honest limits</h2>
+<ul data-section="limits">
+<li>crossread reads one delimited file under the ways of reading it that its corpus names, and reports where two of them disagree. It never says which reading is the right one for your data.</li>
+<li>It is not a prediction of what any named product will do with your file. Nothing in it was captured from a spreadsheet, a hosted warehouse or a database server, because none of those was on the machine it was built on.</li>
+<li>A reading rule with no captured file behind it is labelled UNVERIFIED, its findings are kept out of the headline, and a run carrying one cannot be saved.</li>
+<li>Every figure it produces is a count over the rows. There is no per-value inspector and there is not meant to be one, because a single cell has no divergence to report.</li>
+<li>A page walk here is a walk over the distinct keys in your file under the two rules you name. It is not a measurement of a query you have running.</li>
+<li>It carries no ICU collation and no locale data, so it says nothing about accent-insensitive or language-specific ordering.</li>
+<li>It reads your file with one reader and reports when the strict form of that reader refuses the file, rather than choosing for you what the file means.</li>
+<li>It repairs nothing. There is no fix, no rewrite and no corrected file: it reads what you gave it and tells you, and the editing is yours.</li>
+<li>Your files and your kept runs live in one SQLite file on your own machine, nothing here copies it anywhere, and there is no backup.</li>
+</ul>
+</section>
+
+<!-- 5. no leakage ---------------------------------------------------------->
+<section data-section="no-leak">
+<h2>What this page is, and is not</h2>
+
+<p>This page is a plain HTML file. It carries no script, loads no font, fetches
+no image and makes no request of any kind when you open it, so reading it tells
+nobody that you did. It reads the same with JavaScript switched off.</p>
+
+<p>There is no analytics on it, no tracker, no embed and no cookie. It links to
+one place: the program it describes. It does not link to anything else, it is
+not part of a collection, and there is nothing else of its kind to be counted
+against.</p>
+
+<p>The program it describes is the same: it serves its own interface from one
+binary on your own machine, over localhost, against one file you can copy. There
+is no call home, no update check and no account.</p>
+</section>
+
+<footer>
+  crossread, explained. MIT-licensed. The two sentences quoted above are doc
+  comments in the Go standard library, which ships with the Go toolchain.
 </footer>
 
-</main>
+</div>
 </body>
 </html>
