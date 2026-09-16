@@ -346,10 +346,11 @@ func evaluateKeys(c Consumer, keys *keyIndex, readings []Reading, keyColumn stri
 
 	if len(rejected) > 0 {
 		rows := keys.rowsFor(rejected)
-		detail := fmt.Sprintf("%s reads no value at all from %s in %s, so the %s carrying them "+
-			"never arrive at it",
+		detail := fmt.Sprintf("%s reads no value at all from %s in %s: the %s carrying %s "+
+			"never %s",
 			quoted(c.Code), plural(len(rejected), "distinct key", "distinct keys"),
-			quoted(keyColumn), plural(rows, "row", "rows"))
+			quoted(keyColumn), plural(rows, "row", "rows"),
+			verb(len(rejected), "it", "them"), verb(rows, "arrives", "arrive"))
 		if len(rejected) == len(readings) {
 			// Every key refused is a different statement from some of them
 			// refused, and it deserves its own sentence: this column does not
@@ -412,9 +413,9 @@ func evaluateKeys(c Consumer, keys *keyIndex, readings []Reading, keyColumn stri
 			ConsumerCode: c.Code, Column: keyColumn,
 			AffectedRows: keys.rowsFor(flatten(merged)) + keys.rowsFor(rejected),
 			Detail: fmt.Sprintf("counting distinct %s gives %d byte for byte and %d under %s — "+
-				"%d fewer, %d of them keys that merged into another and %d keys it cannot read",
-				quoted(keyColumn), distinctExact, distinctUnder, quoted(c.Code),
-				drop, lostToMerge, len(rejected)),
+				"%d fewer: %s merged into another, and %s it cannot read",
+				quoted(keyColumn), distinctExact, distinctUnder, quoted(c.Code), drop,
+				plural(lostToMerge, "key", "keys"), plural(len(rejected), "key", "keys")),
 			Evidence: "the same query run twice against two readers returns two counts; neither of them is wrong about its own reader",
 		})
 	}
@@ -814,9 +815,10 @@ func evaluateOrder(active []Consumer, keys *keyIndex, readings map[string][]Read
 				AffectedRows: keys.rowsFor(moved),
 				Row:          keys.rows[moved[0]], Line: keys.lines[moved[0]],
 				Detail: fmt.Sprintf("%s and %s put the same %s in a different order: %d of the "+
-					"%d pairs of keys come out the other way round",
+					"%d pairs of keys %s out the other way round",
 					quoted(a.Code), quoted(b.Code),
-					plural(len(keys.texts), "key", "keys"), discordant, total),
+					plural(len(keys.texts), "key", "keys"), discordant, total,
+					verb(int(discordant), "comes", "come")),
 				Evidence: inversionEvidence(keys, rankA, rankB, settings.ExampleKeys),
 			})
 		}

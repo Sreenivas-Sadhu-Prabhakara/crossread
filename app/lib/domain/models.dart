@@ -45,20 +45,32 @@ class Tier {
 
   bool get known => value >= lowest && value <= highest;
 
-  String get label {
+  /// The tier in words, with its verb agreed to a count of findings.
+  String phrase(int n) {
+    final one = n == 1;
     switch (value) {
       case 1:
-        return 'that change which rows exist';
+        return one ? 'changes which rows exist' : 'change which rows exist';
       case 2:
-        return 'that change a value and lose no row';
+        return one
+            ? 'changes a value and loses no row'
+            : 'change a value and lose no row';
       case 3:
-        return 'that change only the order';
+        return one ? 'changes only the order' : 'change only the order';
       case 4:
-        return 'about the file itself, not about a disagreement';
+        return one
+            ? 'is about the file itself, not about a disagreement'
+            : 'are about the file itself, not about a disagreement';
       default:
-        return 'at a severity outside the four-way scale';
+        return one
+            ? 'sits at a severity outside the four-way scale'
+            : 'sit at a severity outside the four-way scale';
     }
   }
+
+  /// The tier in words for one finding, which is how a screen showing one rule
+  /// renders it.
+  String get label => phrase(1);
 
   String get short {
     switch (value) {

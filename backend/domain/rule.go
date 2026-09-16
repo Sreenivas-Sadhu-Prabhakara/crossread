@@ -44,22 +44,30 @@ const (
 // Known reports whether t is one of the four tiers this app defines.
 func (t Tier) Known() bool { return t >= TierLowest && t <= TierHighest }
 
-// Label is the tier in words. A tier outside the four says so rather than
-// rendering as a number the reader has no way to interpret.
-func (t Tier) Label() string {
+// Phrase is the tier in words, with its verb agreed to a count of findings, so
+// that a summary line reads as English rather than as a template. A tier outside
+// the four says so rather than rendering as a number the reader has no way to
+// interpret.
+func (t Tier) Phrase(n int) string {
 	switch t {
 	case TierRows:
-		return "that change which rows exist"
+		return verb(n, "changes which rows exist", "change which rows exist")
 	case TierValues:
-		return "that change a value and lose no row"
+		return verb(n, "changes a value and loses no row", "change a value and lose no row")
 	case TierOrder:
-		return "that change only the order"
+		return verb(n, "changes only the order", "change only the order")
 	case TierFile:
-		return "about the file itself, not about a disagreement"
+		return verb(n, "is about the file itself, not about a disagreement",
+			"are about the file itself, not about a disagreement")
 	default:
-		return "at a severity outside the four-way scale"
+		return verb(n, "sits at a severity outside the four-way scale",
+			"sit at a severity outside the four-way scale")
 	}
 }
+
+// Label is the tier in words for one finding, which is how a screen showing one
+// rule renders it.
+func (t Tier) Label() string { return t.Phrase(1) }
 
 // Short is the one-word form used in the command line's left column.
 func (t Tier) Short() string {

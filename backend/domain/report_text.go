@@ -119,11 +119,13 @@ func (r Report) TierSummary() string {
 	parts := []string{}
 	for t := TierLowest; t <= TierHighest; t++ {
 		if n := r.TierCounts[t]; n > 0 {
-			parts = append(parts, fmt.Sprintf("%d %s", n, Tier(t).Label()))
+			parts = append(parts, fmt.Sprintf("%s that %s",
+				plural(n, "finding", "findings"), Tier(t).Phrase(n)))
 		}
 	}
 	if n := r.TierCounts[0]; n > 0 {
-		parts = append(parts, fmt.Sprintf("%d %s", n, Tier(0).Label()))
+		parts = append(parts, fmt.Sprintf("%s that %s",
+			plural(n, "finding", "findings"), Tier(0).Phrase(n)))
 	}
 	if len(parts) == 0 {
 		return "nothing"

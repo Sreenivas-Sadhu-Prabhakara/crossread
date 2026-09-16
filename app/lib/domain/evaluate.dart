@@ -436,8 +436,9 @@ void _evaluateKeys(
     final rows = keys.rowsFor(rejected);
     var detail = '${quoted(c.code)} reads no value at all from '
         '${plural(rejected.length, 'distinct key', 'distinct keys')} in '
-        '${quoted(keyColumn)}, so the ${plural(rows, 'row', 'rows')} carrying '
-        'them never arrive at it';
+        '${quoted(keyColumn)}: the ${plural(rows, 'row', 'rows')} carrying '
+        '${verb(rejected.length, 'it', 'them')} never '
+        '${verb(rows, 'arrives', 'arrive')}';
     if (rejected.length == readings.length) {
       detail = '${quoted(c.code)} reads no value at all from ANY key in '
           '${quoted(keyColumn)}: every one of the ${plural(rows, 'row', 'rows')} '
@@ -494,9 +495,9 @@ void _evaluateKeys(
       findingNo: 0, ruleCode: '', tier: Tier.rows, consumerCode: c.code,
       column: keyColumn, affectedRows: keys.rowsFor(covered),
       detail: 'counting distinct ${quoted(keyColumn)} gives $distinctExact byte '
-          'for byte and $distinctUnder under ${quoted(c.code)} — $drop fewer, '
-          '$lostToMerge of them keys that merged into another and '
-          '${rejected.length} keys it cannot read',
+          'for byte and $distinctUnder under ${quoted(c.code)} — $drop fewer: '
+          '${plural(lostToMerge, 'key', 'keys')} merged into another, and '
+          '${plural(rejected.length, 'key', 'keys')} it cannot read',
       evidence: 'the same query run twice against two readers returns two counts; '
           'neither of them is wrong about its own reader',
     ));
@@ -781,7 +782,8 @@ void _evaluateOrder(
         row: keys.rows[moved[0]], line: keys.lines[moved[0]],
         detail: '${quoted(a.code)} and ${quoted(b.code)} put the same '
             '${plural(keys.texts.length, 'key', 'keys')} in a different order: '
-            '$discordant of the $total pairs of keys come out the other way round',
+            '$discordant of the $total pairs of keys '
+            '${verb(discordant, 'comes', 'come')} out the other way round',
         evidence: _inversionEvidence(keys, rankA, rankB, settings.exampleKeys),
       ));
     }

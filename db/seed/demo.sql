@@ -49,7 +49,7 @@ INSERT INTO read_finding (profile_id, report_id, finding_no, rule_code, consumer
                           other_consumer, row_no, line_no, column_name, tier,
                           affected_rows, detail, evidence, rule_title, leaves_open)
 SELECT 1, r.id, 1, 'CR-KEY-DISTINCT-DROP', 'ieee754', '', 0, 0, 'order_id', 1, 4,
-       'counting distinct "order_id" gives 5 byte for byte and 3 under "ieee754" — 2 fewer, 2 of them keys that merged into another and 0 keys it cannot read',
+       'counting distinct "order_id" gives 5 byte for byte and 3 under "ieee754" — 2 fewer: 2 keys merged into another, and 0 keys it cannot read',
        'the same query run twice against two readers returns two counts; neither of them is wrong about its own reader',
        dr.title, dr.leaves_open
   FROM read_report r, divergence_rule dr
@@ -61,7 +61,7 @@ INSERT INTO read_finding (profile_id, report_id, finding_no, rule_code, consumer
                           other_consumer, row_no, line_no, column_name, tier,
                           affected_rows, detail, evidence, rule_title, leaves_open)
 SELECT 1, r.id, 2, 'CR-KEY-DISTINCT-DROP', 'sig15', '', 0, 0, 'order_id', 1, 4,
-       'counting distinct "order_id" gives 5 byte for byte and 3 under "sig15" — 2 fewer, 2 of them keys that merged into another and 0 keys it cannot read',
+       'counting distinct "order_id" gives 5 byte for byte and 3 under "sig15" — 2 fewer: 2 keys merged into another, and 0 keys it cannot read',
        'the same query run twice against two readers returns two counts; neither of them is wrong about its own reader',
        dr.title, dr.leaves_open
   FROM read_report r, divergence_rule dr
@@ -99,7 +99,7 @@ INSERT INTO read_finding (profile_id, report_id, finding_no, rule_code, consumer
                           other_consumer, row_no, line_no, column_name, tier,
                           affected_rows, detail, evidence, rule_title, leaves_open)
 SELECT 1, r.id, 5, 'CR-KEY-DISTINCT-DROP', 'numeric2', '', 0, 0, 'order_id', 1, 2,
-       'counting distinct "order_id" gives 5 byte for byte and 3 under "numeric2" — 2 fewer, 0 of them keys that merged into another and 2 keys it cannot read',
+       'counting distinct "order_id" gives 5 byte for byte and 3 under "numeric2" — 2 fewer: 0 keys merged into another, and 2 keys it cannot read',
        'the same query run twice against two readers returns two counts; neither of them is wrong about its own reader',
        dr.title, dr.leaves_open
   FROM read_report r, divergence_rule dr
@@ -111,7 +111,7 @@ INSERT INTO read_finding (profile_id, report_id, finding_no, rule_code, consumer
                           other_consumer, row_no, line_no, column_name, tier,
                           affected_rows, detail, evidence, rule_title, leaves_open)
 SELECT 1, r.id, 6, 'CR-KEY-REJECTED', 'numeric2', '', 3, 4, 'order_id', 1, 2,
-       '"numeric2" reads no value at all from 2 distinct keys in "order_id", so the 2 rows carrying them never arrive at it',
+       '"numeric2" reads no value at all from 2 distinct keys in "order_id": the 2 rows carrying them never arrive',
        'row 3 (line 4): "1000000000000000001" — more than 16 digits to the left of the point, which does not fit
 row 4 (line 5): "1000000000000000002" — more than 16 digits to the left of the point, which does not fit',
        dr.title, dr.leaves_open
@@ -331,7 +331,7 @@ INSERT INTO read_finding (profile_id, report_id, finding_no, rule_code, consumer
                           other_consumer, row_no, line_no, column_name, tier,
                           affected_rows, detail, evidence, rule_title, leaves_open)
 SELECT 1, r.id, 1, 'CR-KEY-DISTINCT-DROP', 'ascii_ci', '', 0, 0, 'id', 1, 3,
-       'counting distinct "id" gives 3 byte for byte and 2 under "ascii_ci" — 1 fewer, 1 of them keys that merged into another and 0 keys it cannot read',
+       'counting distinct "id" gives 3 byte for byte and 2 under "ascii_ci" — 1 fewer: 1 key merged into another, and 0 keys it cannot read',
        'the same query run twice against two readers returns two counts; neither of them is wrong about its own reader',
        dr.title, dr.leaves_open
   FROM read_report r, divergence_rule dr
@@ -393,7 +393,7 @@ INSERT INTO read_finding (profile_id, report_id, finding_no, rule_code, consumer
                           other_consumer, row_no, line_no, column_name, tier,
                           affected_rows, detail, evidence, rule_title, leaves_open)
 SELECT 1, r.id, 6, 'CR-ORDER-DISCORDANT', 'ascii_ci', 'bytes_exact', 2, 3, '', 3, 2,
-       '"ascii_ci" and "bytes_exact" put the same 3 keys in a different order: 1 of the 3 pairs of keys come out the other way round',
+       '"ascii_ci" and "bytes_exact" put the same 3 keys in a different order: 1 of the 3 pairs of keys comes out the other way round',
        'row 2: "a-1" comes before "B-2" under one rule and after it under the other',
        dr.title, dr.leaves_open
   FROM read_report r, divergence_rule dr
