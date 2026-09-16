@@ -4,45 +4,55 @@ import '../domain/models.dart';
 ///
 /// There are two implementations behind this one interface: [HttpApiClient],
 /// which talks to the Go binary on localhost, and [DemoApiClient], which is an
-/// in-memory Dart implementation seeded with the same values as
-/// db/seed/reference.sql and db/seed/demo.sql. The screens are identical in
-/// both; nothing above this line knows which one it has.
+/// in-memory Dart implementation carrying the same corpus as
+/// db/seed/reference.sql and the same sample files as db/seed/demo.sql. The
+/// screens are identical in both; nothing above this line knows which one it
+/// has.
 abstract class ApiClient {
-  /// The rate card, ordered by code. Retired rows are included only when
+  /// The consumer corpus, ordered by code. Retired rows are included only when
   /// [includeRetired] is true.
-  Future<List<Rate>> listRates({bool includeRetired = false});
+  Future<List<Consumer>> listConsumers({bool includeRetired = false});
 
-  /// Replaces the editable fields of one rate. The write marks the row as the
-  /// shopkeeper's, permanently: the next reference seed will not touch it
+  /// Replaces the editable fields of one consumer. The write marks the row as
+  /// somebody's own, permanently: the next reference seed will not touch it
   /// again, and nothing anywhere sets a row back to a shipped default.
-  Future<Rate> updateRate(String code, RateUpdate update);
+  Future<Consumer> updateConsumer(String code, ConsumerUpdate update);
 
-  /// Retires or restores one rate. Retiring is how a reference row is taken out
-  /// of use; deleting it would only invite the next reference seed to put it
-  /// back.
-  Future<Rate> setRateActive(String code, {required bool active});
+  /// Retires or restores one consumer. Retiring is how a corpus row is taken
+  /// out of use; deleting it would only invite the next reference seed to put
+  /// it back.
+  Future<Consumer> setConsumerActive(String code, {required bool active});
 
-  /// The whole-job pricing settings, ordered by key.
+  /// The divergence corpus, ordered by code.
+  Future<List<Rule>> listRules({bool includeRetired = false});
+
+  /// Retires or restores one rule.
+  Future<Rule> setRuleActive(String code, {required bool active});
+
+  /// The operational settings, ordered by key.
   Future<List<Setting>> listSettings();
 
-  /// Replaces one setting's value and marks the row as the shopkeeper's.
+  /// Replaces one setting's value and marks the row as somebody's own.
   Future<Setting> updateSetting(String key, int valueInt);
 
-  /// Prices a job without saving it.
-  Future<Quote> estimate({
-    required String jobDate,
-    required List<LineDraft> lines,
+  /// Reads a file and returns the report. Nothing is saved.
+  Future<Report> read({
+    required String filename,
+    required String source,
+    String keyColumn = '',
+    String delimiter = '',
+    PageConfig page = const PageConfig(),
   });
 
-  /// Saved jobs, newest first, without their lines. A [limit] of zero means the
-  /// service's own default.
-  Future<List<Job>> listJobs({int limit = 0});
+  /// Saved runs, newest first, without their findings. A [limit] of zero means
+  /// the service's own default.
+  Future<List<Run>> listRuns({int limit = 0});
 
-  /// One saved job with its lines.
-  Future<Job> getJob(int id);
+  /// One saved run with its findings.
+  Future<Run> getRun(int id);
 
-  /// Saves a job at the price it was quoted.
-  Future<Job> createJob(JobDraft draft);
+  /// Saves a run over a file.
+  Future<Run> createRun(RunDraft draft);
 }
 
 /// A request the service refused.
@@ -62,7 +72,6 @@ class ApiException implements Exception {
   final int statusCode;
   final Map<String, String> fieldErrors;
 
-  /// Whether the service could not be reached at all.
   bool get isUnreachable => statusCode == 0;
 
   /// The message for [field], or null if that field was not the problem.

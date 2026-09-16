@@ -3,75 +3,106 @@ import 'package:flutter/material.dart';
 import '../domain/models.dart';
 import '../theme.dart';
 
-/// Says, on screen, whether a figure is still the value this app shipped with
-/// or a number the shopkeeper put there.
+/// The marker that says whether a row is still exactly as this app shipped it.
 ///
-/// This is the reference-seed provenance rule surfacing in the interface. A
-/// shipped default is a placeholder with no source behind it, and presenting it
-/// next to an edited figure with no way to tell them apart would let a guess be
-/// read as research.
+/// Every screen that shows or edits a corpus row renders one, so a reader can
+/// tell a regime they chose from one that arrived in the box at a glance. The
+/// outline carries the distinction as well as the fill, for a reader who cannot
+/// separate the two fills.
 class ProvenanceChip extends StatelessWidget {
   const ProvenanceChip({required this.source, super.key});
 
   final Source source;
 
-  /// The words on the chip. They are also what the tests look for, so the
-  /// wording cannot drift without a test noticing.
-  static const String defaultLabel = 'Shipped default';
-  static const String ownLabel = 'Your figure';
-
-  /// The sentence under a default, spelled out rather than implied.
-  static const String defaultExplanation =
-      'Editable default, uncited — change it to your own rate.';
-
   @override
   Widget build(BuildContext context) {
     final palette = AppTheme.of(context);
     final isDefault = source.isDefault;
-    final background = isDefault
-        ? palette.defaultChipBackground
-        : palette.ownChipBackground;
-    final foreground =
-        isDefault ? palette.defaultChipText : palette.ownChipText;
+    return _Chip(
+      label: isDefault ? 'shipped default' : 'yours',
+      background:
+          isDefault ? palette.defaultChipBackground : palette.ownChipBackground,
+      foreground: isDefault ? palette.defaultChipText : palette.ownChipText,
+    );
+  }
+}
 
+/// The marker that says whether a golden fixture stands behind a consumer.
+///
+/// An unverified consumer is still run and its findings are still shown; they
+/// are kept out of the headline. Saying so on the row is the whole point: a
+/// reading rule nobody has run anything through is a guess, and a guess that
+/// looks like a capture is the defect this marker exists to prevent.
+class VerifiedChip extends StatelessWidget {
+  const VerifiedChip({required this.consumer, super.key});
+
+  final Consumer consumer;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = AppTheme.of(context);
+    if (!consumer.verified) {
+      return _Chip(
+        label: 'UNVERIFIED',
+        background: palette.unverifiedChipBackground,
+        foreground: palette.unverifiedChipText,
+      );
+    }
+    return _Chip(
+      label: 'captured',
+      background: palette.defaultChipBackground,
+      foreground: palette.defaultChipText,
+    );
+  }
+}
+
+class _Chip extends StatelessWidget {
+  const _Chip({
+    required this.label,
+    required this.background,
+    required this.foreground,
+  });
+
+  final String label;
+  final Color background;
+  final Color foreground;
+
+  @override
+  Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
       decoration: BoxDecoration(
         color: background,
-        borderRadius: BorderRadius.circular(999),
         border: Border.all(color: foreground),
+        borderRadius: BorderRadius.circular(999),
       ),
       child: Text(
-        isDefault ? defaultLabel : ownLabel,
+        label,
         style: TextStyle(
           color: foreground,
-          fontSize: 12,
-          fontWeight: FontWeight.w600,
+          fontSize: 11,
+          fontWeight: FontWeight.w700,
+          letterSpacing: 0.4,
         ),
       ),
     );
   }
 }
 
-/// The banner that stays up while made-up rows are on screen.
+/// The banner that stays up while made-up runs are on screen.
 ///
 /// It goes away when the sample rows do, and not before: a demonstration that
-/// looks like a real shop's figures is a false claim, whatever the copy
-/// underneath says.
+/// looks like somebody's own files is a false claim, whatever the copy
+/// underneath says. It says where the rows came from and stops there, because
+/// this app has no delete and an instruction it does not implement would be a
+/// false claim in shipped copy.
 class SampleDataBanner extends StatelessWidget {
   const SampleDataBanner({super.key});
 
-  /// What the banner says, and only what the app can actually do.
-  ///
-  /// It used to say "Delete them or start your own to clear this notice", and
-  /// neither half was true: there is no delete anywhere in this app, and saving
-  /// real jobs does not clear the notice, because it is shown while ANY job is
-  /// a sample. An instruction the product does not implement is a false claim
-  /// in shipped copy, so the banner now says where the rows came from and
-  /// stops there.
   static const String message =
-      'SAMPLE DATA — the jobs marked ${Job.sampleReferencePrefix} are made up. '
-      'They are here because this copy was started with --seed=demo.';
+      'SAMPLE DATA — the runs marked $sampleReferencePrefix are made up, and so '
+      'are the files behind them. They are here because this copy was started '
+      'with --seed=demo.';
 
   @override
   Widget build(BuildContext context) {
@@ -90,6 +121,7 @@ class SampleDataBanner extends StatelessWidget {
               message,
               style: TextStyle(
                 color: palette.sampleBannerText,
+                fontSize: 13,
                 fontWeight: FontWeight.w600,
               ),
             ),

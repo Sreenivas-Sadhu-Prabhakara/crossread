@@ -1,80 +1,57 @@
 import 'package:crossread_app/data/demo_api_client.dart';
 import 'package:crossread_app/main.dart';
-import 'package:crossread_app/screens/jobs_screen.dart';
-import 'package:crossread_app/screens/quote_screen.dart';
-import 'package:crossread_app/screens/rate_card_screen.dart';
+import 'package:crossread_app/screens/consumers_screen.dart';
+import 'package:crossread_app/screens/read_screen.dart';
+import 'package:crossread_app/screens/runs_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/harness.dart';
 
-/// The whole app, end to end against the in-memory adapter: the three screens
-/// exist, switching between them keeps a half-filled form, and a rate-card edit
-/// reaches the pricing screen rather than leaving a stale rate behind it.
 void main() {
-  testWidgets('the app opens on the pricing screen', (tester) async {
-    useTallSurface(tester);
-    await tester.pumpWidget(JobPricingApp(client: DemoApiClient()));
-    await tester.pumpAndSettle();
-
-    expect(find.byType(QuoteScreen), findsOneWidget);
-    expect(find.text('Price a job'), findsWidgets);
-  });
-
-  testWidgets('each destination reaches its screen', (tester) async {
-    useTallSurface(tester);
-    await tester.pumpWidget(JobPricingApp(client: DemoApiClient()));
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.text('Rate card'));
-    await tester.pumpAndSettle();
-    expect(find.byType(RateCardScreen), findsOneWidget);
-
-    await tester.tap(find.text('Saved jobs'));
-    await tester.pumpAndSettle();
-    expect(find.byType(JobsScreen), findsOneWidget);
-  });
-
-  testWidgets('a half-filled form survives a trip to the rate card',
+  testWidgets('the three screens are reachable from the navigation bar',
       (tester) async {
     useTallSurface(tester);
-    await tester.pumpWidget(JobPricingApp(client: DemoApiClient()));
+    await tester.pumpWidget(CrossreadApp(client: DemoApiClient()));
     await tester.pumpAndSettle();
 
-    await tester.enterText(
-        find.widgetWithText(TextField, 'Reference'), 'JOB-7');
+    expect(find.byType(ReadScreen), findsOneWidget);
+    expect(find.text('Read a file'), findsWidgets);
 
-    await tester.tap(find.text('Rate card'));
+    await tester.tap(find.text('The corpus'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Price a job').last);
-    await tester.pumpAndSettle();
+    expect(find.byType(ConsumersScreen), findsOneWidget);
 
-    expect(find.text('JOB-7'), findsOneWidget);
+    await tester.tap(find.text('Kept runs'));
+    await tester.pumpAndSettle();
+    expect(find.byType(RunsScreen), findsOneWidget);
   });
 
-  testWidgets('editing a rate updates the figure the pricing screen quotes',
-      (tester) async {
+  testWidgets('a half-pasted file survives switching screens', (tester) async {
     useTallSurface(tester);
-    await tester.pumpWidget(JobPricingApp(client: DemoApiClient()));
-    await tester.pumpAndSettle();
-    expect(find.text('₹300.00 per trip'), findsOneWidget);
-
-    await tester.tap(find.text('Rate card'));
+    await tester.pumpWidget(CrossreadApp(client: DemoApiClient()));
     await tester.pumpAndSettle();
 
-    final card = find.byKey(const ValueKey<String>('rate-delivery_local'));
-    await tester.tap(find.descendant(of: card, matching: find.text('Edit')));
+    await tester.enterText(find.byKey(const Key('source')), 'id\n1\n2\n');
+    await tester.tap(find.text('The corpus'));
     await tester.pumpAndSettle();
-    await tester.enterText(
-      find.widgetWithText(TextField, 'Rate in rupees per unit'),
-      '450.00',
-    );
-    await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+    await tester.tap(find.text('Read a file'));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Price a job').last);
+    final field = tester.widget<TextField>(find.byKey(const Key('source')));
+    expect(field.controller!.text, 'id\n1\n2\n');
+  });
+
+  testWidgets('the demonstration is the same interface as the real build',
+      (tester) async {
+    // Both clients go through the same screens; nothing above the client knows
+    // which one it has. If the demonstration had a screen of its own this would
+    // be the place it showed up.
+    useTallSurface(tester);
+    await tester.pumpWidget(CrossreadApp(client: DemoApiClient()));
     await tester.pumpAndSettle();
-    expect(find.text('₹450.00 per trip'), findsOneWidget);
-    expect(find.text('₹300.00 per trip'), findsNothing);
+    expect(find.byType(ReadScreen), findsOneWidget);
+    expect(isDemoBuild, isFalse,
+        reason: 'a test run is not the demonstration build');
   });
 }

@@ -3,35 +3,34 @@ import 'package:flutter/material.dart';
 import 'data/api_client.dart';
 import 'data/demo_api_client.dart';
 import 'data/http_api_client.dart';
-import 'screens/jobs_screen.dart';
-import 'screens/quote_screen.dart';
-import 'screens/rate_card_screen.dart';
+import 'screens/consumers_screen.dart';
+import 'screens/read_screen.dart';
+import 'screens/runs_screen.dart';
 import 'theme.dart';
 
-/// Whether this build is the browser demo.
+/// Whether this build is the browser demonstration.
 ///
-/// The Pages build is compiled with `--dart-define=DEMO=true` and runs against
-/// [DemoApiClient]; every other build talks to the Go service. The screens
-/// above this line are identical either way.
+/// The published page is compiled with `--dart-define=DEMO=true` and runs
+/// against [DemoApiClient]; every other build talks to the Go service. The
+/// screens above this line are identical either way.
 const bool isDemoBuild = bool.fromEnvironment('DEMO');
 
 /// The client this build uses.
-ApiClient defaultApiClient() =>
-    isDemoBuild ? DemoApiClient() : HttpApiClient();
+ApiClient defaultApiClient() => isDemoBuild ? DemoApiClient() : HttpApiClient();
 
-void main() => runApp(JobPricingApp(client: defaultApiClient()));
+void main() => runApp(CrossreadApp(client: defaultApiClient()));
 
-/// The app: a rate card, a job to price against it, and the jobs already
-/// priced.
-class JobPricingApp extends StatelessWidget {
-  const JobPricingApp({required this.client, super.key});
+/// The app: a file to read, the corpus it is read through, and the runs that
+/// were kept.
+class CrossreadApp extends StatelessWidget {
+  const CrossreadApp({required this.client, super.key});
 
   final ApiClient client;
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Job pricing',
+      title: 'crossread',
       debugShowCheckedModeBanner: false,
       theme: buildTheme(lightPalette),
       darkTheme: buildTheme(darkPalette),
@@ -50,7 +49,7 @@ class JobPricingApp extends StatelessWidget {
 }
 
 /// The three screens, kept alive side by side so switching away from a
-/// half-filled form does not throw the form away.
+/// half-pasted file does not throw it away.
 class HomePage extends StatefulWidget {
   const HomePage({required this.client, super.key});
 
@@ -63,54 +62,52 @@ class HomePage extends StatefulWidget {
 class _HomePageState extends State<HomePage> {
   int _tab = 0;
 
-  /// Bumped whenever the rate card or a setting is written. The quote screen
-  /// watches it and reloads, so a price is never quoted from a rate the
-  /// shopkeeper has just changed.
-  int _ratesRevision = 0;
+  /// Bumped whenever the corpus is written to. The reading screen watches it
+  /// and clears any report on screen, so a report is never left standing under
+  /// rules that have since changed.
+  int _corpusRevision = 0;
 
-  /// Bumped whenever a job is saved, so the job list reloads.
-  int _jobsRevision = 0;
+  /// Bumped whenever a run is kept, so the list reloads.
+  int _runsRevision = 0;
 
   @override
   Widget build(BuildContext context) {
     final screens = <Widget>[
-      QuoteScreen(
+      ReadScreen(
         client: widget.client,
-        ratesRevision: _ratesRevision,
-        onJobSaved: () => setState(() => _jobsRevision++),
+        corpusRevision: _corpusRevision,
+        onRunSaved: () => setState(() => _runsRevision++),
       ),
-      RateCardScreen(
+      ConsumersScreen(
         client: widget.client,
-        onChanged: () => setState(() => _ratesRevision++),
+        onChanged: () => setState(() => _corpusRevision++),
       ),
-      JobsScreen(
+      RunsScreen(
         client: widget.client,
-        jobsRevision: _jobsRevision,
+        runsRevision: _runsRevision,
       ),
     ];
 
     return Scaffold(
-      body: SafeArea(
-        child: IndexedStack(index: _tab, children: screens),
-      ),
+      body: SafeArea(child: IndexedStack(index: _tab, children: screens)),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _tab,
         onDestinationSelected: (i) => setState(() => _tab = i),
         destinations: const <NavigationDestination>[
           NavigationDestination(
-            icon: Icon(Icons.calculate_outlined),
-            selectedIcon: Icon(Icons.calculate),
-            label: 'Price a job',
+            icon: Icon(Icons.difference_outlined),
+            selectedIcon: Icon(Icons.difference),
+            label: 'Read a file',
           ),
           NavigationDestination(
-            icon: Icon(Icons.list_alt_outlined),
-            selectedIcon: Icon(Icons.list_alt),
-            label: 'Rate card',
+            icon: Icon(Icons.rule_outlined),
+            selectedIcon: Icon(Icons.rule),
+            label: 'The corpus',
           ),
           NavigationDestination(
-            icon: Icon(Icons.receipt_long_outlined),
-            selectedIcon: Icon(Icons.receipt_long),
-            label: 'Saved jobs',
+            icon: Icon(Icons.inventory_2_outlined),
+            selectedIcon: Icon(Icons.inventory_2),
+            label: 'Kept runs',
           ),
         ],
       ),
