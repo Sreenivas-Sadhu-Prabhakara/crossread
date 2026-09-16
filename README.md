@@ -16,7 +16,7 @@ Nothing it does reaches a network.
 Read some files:
 
 ```
-go run ./backend/cmd/server orders.csv --key=order_id
+go run ./backend/cmd/server --key=order_id orders.csv
 ```
 
 Every finding is an aggregate over the file, anchored to the first row it covers,
@@ -34,8 +34,12 @@ To walk the keys as a paginated reader would, name the two rules separately —
 they are two different questions and they have two different answers:
 
 ```
-go run ./backend/cmd/server orders.csv --page=split --order-by=ascii_ci --cursor-under=bytes_exact
+go run ./backend/cmd/server --page=split --order-by=ascii_ci --cursor-under=bytes_exact orders.csv
 ```
+
+Flags go before the file names. Go's flag package stops reading flags at the
+first argument that is not one, so a flag after a file name would be read as
+another file and the option silently not applied; it is refused instead.
 
 It exits `0` when nothing diverged, `1` when something did, and `2` when it could
 not do the job at all.

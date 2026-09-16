@@ -230,8 +230,8 @@ readings is right for your data. It says two readers disagree about how many
 keys there are. It does not say the file is wrong, and it does not say the
 consumer is wrong.</p>
 
-<h3>The paginated walk, on the second sample file</h3>
-<p>The second sample is five keys — apple, Banana, Cherry, date, Elder — paged
+<h3>The paginated walk, on another sample file</h3>
+<p>The paging sample is five keys — apple, Banana, Cherry, date, Elder — paged
 <span data-repro="run:DEMO-0003:pageSize" data-prov="own">2</span> at a time,
 ordered under the ASCII case-insensitive rule and with the cursor compared under
 the byte-exact one. That is the two-rule configuration, and it produces
@@ -262,7 +262,7 @@ back: only the duplicate remains, and the report says on the line itself that in
 that configuration a key can be served twice and cannot be skipped.</p>
 
 <h3>One file that says nothing</h3>
-<p>The third sample breaks nothing at all, and the report for it says so with
+<p>One of the samples breaks nothing at all, and the report for it says so with
 <span data-repro="run:DEMO-0002:findings" data-prov="own">0</span> findings over
 <span data-repro="run:DEMO-0002:rows" data-prov="own">3</span> rows, rather than
 showing an empty list. A file with fewer than two rows under its header gets a

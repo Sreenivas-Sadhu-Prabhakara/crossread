@@ -27,7 +27,7 @@ void main() {
     test('carries the sample runs, all of them marked as made up', () async {
       final client = DemoApiClient();
       final runs = await client.listRuns();
-      expect(runs.length, 3);
+      expect(runs.length, 4);
       for (final r in runs) {
         expect(r.isSample, isTrue, reason: r.reference);
       }

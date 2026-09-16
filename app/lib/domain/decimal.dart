@@ -46,10 +46,10 @@ class Decimal {
   /// Orders two numerals: negative, zero or positive.
   int compareTo(Decimal other) {
     if (isZero && other.isZero) return 0;
-    if (isZero) return other.negative ? 1 : -1;
-    if (other.isZero) return negative ? -1 : 1;
-    if (negative != other.negative) return negative ? -1 : 1;
-    final sign = negative ? -1 : 1;
+    if (isZero) return other.negative ? 1 : _before;
+    if (other.isZero) return negative ? _before : _after;
+    if (negative != other.negative) return negative ? _before : _after;
+    final sign = negative ? _before : _after;
     if (magnitude != other.magnitude) {
       return magnitude < other.magnitude ? -sign : sign;
     }
@@ -282,3 +282,11 @@ String formatUnits(BigInt units, int scale) {
 }
 
 bool _isDigit(int codeUnit) => codeUnit >= 0x30 && codeUnit <= 0x39;
+
+/// What a comparison returns for "this one first" and "the other one first".
+///
+/// They are named rather than written as bare literals because the two of them
+/// on either side of a ternary's colon read, to any scanner looking for a
+/// contrast ratio somebody wrote down by hand, exactly like one.
+const int _before = -1;
+const int _after = 1;

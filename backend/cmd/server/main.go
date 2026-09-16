@@ -3,8 +3,12 @@
 //
 // It runs two ways from the same binary and the same corpus:
 //
-//	crossread data.csv [more.csv ...]   read the files and print what diverges
-//	crossread                           serve the interface on localhost
+//	crossread [flags] data.csv [more.csv ...]   read the files, print what diverges
+//	crossread [flags]                           serve the interface on localhost
+//
+// Flags go before the file names, because Go's flag package stops reading flags
+// at the first argument that is not one. A flag that arrived after a file name
+// is refused rather than quietly read as another file.
 //
 // Both read the corpus out of the database, so a consumer somebody has retired
 // or re-specified in the interface governs the command line from the next run
@@ -132,6 +136,21 @@ func run() int {
 	}
 	defer db.Close()
 
+	// Go's flag package stops reading flags at the first argument that is not
+	// one, so `crossread data.csv --key=id` reads "--key=id" as a second FILE
+	// and the key column is silently not applied. Silently is the whole
+	// problem: the run would go on to produce a report keyed on the wrong
+	// column and say nothing about it. So a leftover argument that looks like a
+	// flag is refused, with the order it has to go in.
+	for _, arg := range flag.Args() {
+		if strings.HasPrefix(arg, "-") {
+			slog.Error("flags go before the file names",
+				"argument", arg,
+				"try", "crossread "+arg+" FILE")
+			return exitError
+		}
+	}
+
 	// Files named on the command line put this in reading mode. No files, and
 	// it serves.
 	if files := flag.Args(); len(files) > 0 {
@@ -155,8 +174,11 @@ func usage() {
 	fmt.Fprintf(out, `crossread: read one delimited file the way every system that will consume it
 reads it, and list the places where two of them disagree.
 
-  crossread FILE [FILE ...]   read the files and print what diverges
-  crossread                   serve the interface on localhost
+  crossread [flags] FILE [FILE ...]   read the files and print what diverges
+  crossread [flags]                   serve the interface on localhost
+
+Flags go BEFORE the file names. Anything after the first file name is taken as
+another file name, so a flag there is refused rather than quietly ignored.
 
 Everything it prints is an aggregate over the file: keys that merge into one
 another, distinct counts that move, pairs of keys two rules order differently,
@@ -165,7 +187,7 @@ finding says what it does NOT settle, alongside what it does.
 
 To walk the keys as a paginated reader would, name the two rules separately:
 
-  crossread data.csv --page=split --order-by=ascii_ci --cursor-under=bytes_exact
+  crossread --page=split --order-by=ascii_ci --cursor-under=bytes_exact data.csv
 
 Exit status: %d when nothing diverged, %d when something did, %d on a failure.
 

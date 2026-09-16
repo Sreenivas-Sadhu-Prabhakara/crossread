@@ -156,8 +156,9 @@ func Evaluate(req ReadRequest, consumers ConsumerSet, rules RuleSet, settings Re
 		}
 		add(RuleRowRagged, true, Finding{
 			Row: table.Ragged[0].Row, Line: table.Ragged[0].Line, AffectedRows: rows,
-			Detail: fmt.Sprintf("%s of the %d carry a different number of fields from the header's %d",
-				plural(rows, "row", "rows"), rep.RowCount, len(table.Columns)),
+			Detail: fmt.Sprintf("%s of the %d %s a different number of fields from the header's %d",
+				plural(rows, "row", "rows"), rep.RowCount, verb(rows, "carries", "carry"),
+				len(table.Columns)),
 			Evidence: raggedEvidence(table.Ragged, settings.ExampleKeys, len(table.Columns)),
 		})
 	}
@@ -169,10 +170,9 @@ func Evaluate(req ReadRequest, consumers ConsumerSet, rules RuleSet, settings Re
 		add(RuleKeyDuplicateExact, true, Finding{
 			Row: keys.rows[dupes[0]], Line: keys.lines[dupes[0]], Column: rep.KeyColumnUsed,
 			AffectedRows: rows,
-			Detail: fmt.Sprintf("%s in %s already repeats before any consumer reads it: "+
-				"%s cover %s",
+			Detail: fmt.Sprintf("%s in %s already %s before any consumer reads it, over %s",
 				plural(len(dupes), "key", "keys"), quoted(rep.KeyColumnUsed),
-				plural(len(dupes), "repeated key", "repeated keys"), plural(rows, "row", "rows")),
+				verb(len(dupes), "repeats", "repeat"), plural(rows, "row", "rows")),
 			Evidence: keys.evidenceFor(dupes, settings.ExampleKeys, func(i int) string {
 				return fmt.Sprintf("appears in %s", plural(keys.counts[i], "row", "rows"))
 			}),
@@ -393,10 +393,11 @@ func evaluateKeys(c Consumer, keys *keyIndex, readings []Reading, keyColumn stri
 		add(RuleKeyMerge, inRollup, Finding{
 			ConsumerCode: c.Code, Column: keyColumn,
 			Row: keys.rows[merged[0][0]], Line: keys.lines[merged[0][0]], AffectedRows: rows,
-			Detail: fmt.Sprintf("under %s, %s collapse into %s, so %s end up sharing a key with "+
+			Detail: fmt.Sprintf("under %s, %s collapse into %s, so %s %s sharing a key with "+
 				"a row that had a different one in the file",
 				quoted(c.Code), plural(lost+len(merged), "distinct key", "distinct keys"),
-				plural(len(merged), "key", "keys"), plural(rows, "row", "rows")),
+				plural(len(merged), "key", "keys"), plural(rows, "row", "rows"),
+				verb(rows, "ends up", "end up")),
 			Evidence: mergeEvidence(keys, merged, settings.ExampleKeys),
 		})
 	}
@@ -531,8 +532,9 @@ func evaluateCells(c Consumer, t Table, keys *keyIndex, keyIndexCol int, numeric
 				refused = append(refused, cellExample{row.Number, cell.Line, cell.Text, r.Reason, 0})
 				continue
 			}
-			if changed, agree := r.Rewritten(); changed {
-				exact, _ := r.Exact()
+			changed, agree := r.Rewritten()
+			exact, spelled := r.Exact()
+			if changed && spelled {
 				rounded = append(rounded, cellExample{row.Number, cell.Line, exact, r.Canonical, agree})
 			}
 		}
@@ -542,9 +544,10 @@ func evaluateCells(c Consumer, t Table, keys *keyIndex, keyIndexCol int, numeric
 			add(RuleCellRounded, inRollup, Finding{
 				ConsumerCode: c.Code, Column: t.Columns[j],
 				Row: rounded[0].row, Line: rounded[0].line, AffectedRows: len(rounded),
-				Detail: fmt.Sprintf("%s of the %d numbers in %s come back from %s as a different "+
+				Detail: fmt.Sprintf("%s of the %d numbers in %s %s back from %s as a different "+
 					"number from the one the file spells",
-					plural(len(rounded), "cell", "cells"), numCells, quoted(t.Columns[j]), quoted(c.Code)),
+					plural(len(rounded), "cell", "cells"), numCells, quoted(t.Columns[j]),
+					verb(len(rounded), "comes", "come"), quoted(c.Code)),
 				Evidence: roundedEvidence(rounded, settings.ExampleKeys),
 			})
 		}
@@ -641,7 +644,12 @@ func evaluateTotals(active []Consumer, t Table, numeric []int, keyColumn int,
 			if !ok {
 				continue
 			}
-			value, _ := parseDecimal(text)
+			value, readable := parseDecimal(text)
+			if !readable {
+				// A total this app wrote and cannot read back is a defect, not
+				// a divergence. It is left out rather than compared as a zero.
+				continue
+			}
 			answers = append(answers, answer{consumer: c, text: text, value: value})
 		}
 		if len(answers) < 2 {
@@ -981,13 +989,18 @@ func readableCount(readings []Reading) int {
 	return n
 }
 
-// isAre keeps a sentence grammatical when the count in it is one.
-func isAre(n int) string {
+// verb agrees a verb with the count that comes before it. A report that says
+// "1 cell come back" reads like a report nobody proof-read, and a reader who
+// notices that wonders what else nobody checked.
+func verb(n int, one, many string) string {
 	if n == 1 {
-		return "is"
+		return one
 	}
-	return "are"
+	return many
 }
+
+// isAre is the commonest of those.
+func isAre(n int) string { return verb(n, "is", "are") }
 
 func plural(n int, one, many string) string {
 	if n == 1 {

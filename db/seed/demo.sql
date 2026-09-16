@@ -318,6 +318,116 @@ ON CONFLICT (profile_id, reference) DO NOTHING;
 INSERT INTO read_report (profile_id, reference, title, filename, run_date, source_text,
                          delimiter_name, key_column, page_size, page_mode,
                          sort_consumer, cursor_consumer, row_count, finding_count, source)
+VALUES (1, 'DEMO-0004', 'Sample: one of everything, so every sentence is read once in the singular', 'sample-singular.csv', '2026-02-05',
+        'id,amount,note' || char(13) || char(10) ||
+       'A-1,1.005,first' || char(13) || char(10) ||
+       'a-1,2,second' || char(13) || char(10) ||
+       'A-1,3,third' || char(13) || char(10) ||
+       'B-2,4,fourth,extra' || char(13) || char(10),
+        'comma', 'id', 100, 'off', '', '', 4, 8, 'user')
+ON CONFLICT (profile_id, reference) DO NOTHING;
+
+INSERT INTO read_finding (profile_id, report_id, finding_no, rule_code, consumer_code,
+                          other_consumer, row_no, line_no, column_name, tier,
+                          affected_rows, detail, evidence, rule_title, leaves_open)
+SELECT 1, r.id, 1, 'CR-KEY-DISTINCT-DROP', 'ascii_ci', '', 0, 0, 'id', 1, 3,
+       'counting distinct "id" gives 3 byte for byte and 2 under "ascii_ci" — 1 fewer, 1 of them keys that merged into another and 0 keys it cannot read',
+       'the same query run twice against two readers returns two counts; neither of them is wrong about its own reader',
+       dr.title, dr.leaves_open
+  FROM read_report r, divergence_rule dr
+ WHERE r.profile_id = 1 AND r.reference = 'DEMO-0004'
+   AND dr.profile_id = 1 AND dr.code = 'CR-KEY-DISTINCT-DROP'
+ON CONFLICT (profile_id, report_id, finding_no) DO NOTHING;
+
+INSERT INTO read_finding (profile_id, report_id, finding_no, rule_code, consumer_code,
+                          other_consumer, row_no, line_no, column_name, tier,
+                          affected_rows, detail, evidence, rule_title, leaves_open)
+SELECT 1, r.id, 2, 'CR-KEY-MERGE', 'ascii_ci', '', 1, 2, 'id', 1, 3,
+       'under "ascii_ci", 2 distinct keys collapse into 1 key, so 3 rows end up sharing a key with a row that had a different one in the file',
+       'row 1 (line 2): "A-1" ×2 + "a-1" ×1 become one key over 3 rows',
+       dr.title, dr.leaves_open
+  FROM read_report r, divergence_rule dr
+ WHERE r.profile_id = 1 AND r.reference = 'DEMO-0004'
+   AND dr.profile_id = 1 AND dr.code = 'CR-KEY-MERGE'
+ON CONFLICT (profile_id, report_id, finding_no) DO NOTHING;
+
+INSERT INTO read_finding (profile_id, report_id, finding_no, rule_code, consumer_code,
+                          other_consumer, row_no, line_no, column_name, tier,
+                          affected_rows, detail, evidence, rule_title, leaves_open)
+SELECT 1, r.id, 3, 'CR-TOTAL-DIVERGES', 'ieee754', '', 1, 2, 'amount', 2, 4,
+       'adding up "amount" over 4 cells gives 3 different answers across the 3 consumers that can add it up',
+       'ieee754: 10.004999999999999
+numeric2: 10.01
+sig15: 10.005',
+       dr.title, dr.leaves_open
+  FROM read_report r, divergence_rule dr
+ WHERE r.profile_id = 1 AND r.reference = 'DEMO-0004'
+   AND dr.profile_id = 1 AND dr.code = 'CR-TOTAL-DIVERGES'
+ON CONFLICT (profile_id, report_id, finding_no) DO NOTHING;
+
+INSERT INTO read_finding (profile_id, report_id, finding_no, rule_code, consumer_code,
+                          other_consumer, row_no, line_no, column_name, tier,
+                          affected_rows, detail, evidence, rule_title, leaves_open)
+SELECT 1, r.id, 4, 'CR-CELL-REJECTED', 'int64', '', 1, 2, 'amount', 2, 1,
+       '"int64" reads no value at all from 1 cell of the 4 numbers in "amount"',
+       'row 1 (line 2): "1.005" — not a whole number',
+       dr.title, dr.leaves_open
+  FROM read_report r, divergence_rule dr
+ WHERE r.profile_id = 1 AND r.reference = 'DEMO-0004'
+   AND dr.profile_id = 1 AND dr.code = 'CR-CELL-REJECTED'
+ON CONFLICT (profile_id, report_id, finding_no) DO NOTHING;
+
+INSERT INTO read_finding (profile_id, report_id, finding_no, rule_code, consumer_code,
+                          other_consumer, row_no, line_no, column_name, tier,
+                          affected_rows, detail, evidence, rule_title, leaves_open)
+SELECT 1, r.id, 5, 'CR-CELL-ROUNDED', 'numeric2', '', 1, 2, 'amount', 2, 1,
+       '1 cell of the 4 numbers in "amount" comes back from "numeric2" as a different number from the one the file spells',
+       'row 1 (line 2): 1.005 comes back as 1.01 (they agree to the first 2 significant digits)',
+       dr.title, dr.leaves_open
+  FROM read_report r, divergence_rule dr
+ WHERE r.profile_id = 1 AND r.reference = 'DEMO-0004'
+   AND dr.profile_id = 1 AND dr.code = 'CR-CELL-ROUNDED'
+ON CONFLICT (profile_id, report_id, finding_no) DO NOTHING;
+
+INSERT INTO read_finding (profile_id, report_id, finding_no, rule_code, consumer_code,
+                          other_consumer, row_no, line_no, column_name, tier,
+                          affected_rows, detail, evidence, rule_title, leaves_open)
+SELECT 1, r.id, 6, 'CR-ORDER-DISCORDANT', 'ascii_ci', 'bytes_exact', 2, 3, '', 3, 2,
+       '"ascii_ci" and "bytes_exact" put the same 3 keys in a different order: 1 of the 3 pairs of keys come out the other way round',
+       'row 2: "a-1" comes before "B-2" under one rule and after it under the other',
+       dr.title, dr.leaves_open
+  FROM read_report r, divergence_rule dr
+ WHERE r.profile_id = 1 AND r.reference = 'DEMO-0004'
+   AND dr.profile_id = 1 AND dr.code = 'CR-ORDER-DISCORDANT'
+ON CONFLICT (profile_id, report_id, finding_no) DO NOTHING;
+
+INSERT INTO read_finding (profile_id, report_id, finding_no, rule_code, consumer_code,
+                          other_consumer, row_no, line_no, column_name, tier,
+                          affected_rows, detail, evidence, rule_title, leaves_open)
+SELECT 1, r.id, 7, 'CR-KEY-DUPLICATE-EXACT', NULL, '', 1, 2, 'id', 4, 2,
+       '1 key in "id" already repeats before any consumer reads it, over 2 rows',
+       'row 1 (line 2): "A-1" — appears in 2 rows',
+       dr.title, dr.leaves_open
+  FROM read_report r, divergence_rule dr
+ WHERE r.profile_id = 1 AND r.reference = 'DEMO-0004'
+   AND dr.profile_id = 1 AND dr.code = 'CR-KEY-DUPLICATE-EXACT'
+ON CONFLICT (profile_id, report_id, finding_no) DO NOTHING;
+
+INSERT INTO read_finding (profile_id, report_id, finding_no, rule_code, consumer_code,
+                          other_consumer, row_no, line_no, column_name, tier,
+                          affected_rows, detail, evidence, rule_title, leaves_open)
+SELECT 1, r.id, 8, 'CR-ROW-RAGGED', NULL, '', 4, 5, '', 4, 1,
+       '1 row of the 4 carries a different number of fields from the header''s 3',
+       'row 4 (line 5): 4 fields, not 3',
+       dr.title, dr.leaves_open
+  FROM read_report r, divergence_rule dr
+ WHERE r.profile_id = 1 AND r.reference = 'DEMO-0004'
+   AND dr.profile_id = 1 AND dr.code = 'CR-ROW-RAGGED'
+ON CONFLICT (profile_id, report_id, finding_no) DO NOTHING;
+
+INSERT INTO read_report (profile_id, reference, title, filename, run_date, source_text,
+                         delimiter_name, key_column, page_size, page_mode,
+                         sort_consumer, cursor_consumer, row_count, finding_count, source)
 VALUES (1, 'DEMO-0003', 'Sample: paging with the ORDER BY and the cursor under two rules', 'sample-paging.csv', '2026-02-04',
         'page_key' || char(13) || char(10) ||
        'apple' || char(13) || char(10) ||

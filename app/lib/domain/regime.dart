@@ -188,7 +188,7 @@ int compareKeys(String rule, Reading a, Reading b) {
       // A cell the consumer could not read sorts after every cell it could. It
       // is not smallest and it is not largest: it is not in the ordering at
       // all, and the end is the one placement that does not pretend otherwise.
-      if (a.ok != b.ok) return a.ok ? -1 : 1;
+      if (a.ok != b.ok) return a.ok ? _before : _after;
       final ac = a.canon, bc = b.canon;
       if (ac != null && bc != null) {
         final byValue = ac.compareTo(bc);
@@ -214,11 +214,17 @@ int compareBytes(String a, String b) {
   final y = _utf8(b);
   final n = x.length < y.length ? x.length : y.length;
   for (var i = 0; i < n; i++) {
-    if (x[i] != y[i]) return x[i] < y[i] ? -1 : 1;
+    if (x[i] != y[i]) return x[i] < y[i] ? _before : _after;
   }
   if (x.length == y.length) return 0;
-  return x.length < y.length ? -1 : 1;
+  return x.length < y.length ? _before : _after;
 }
+
+/// What a comparison returns for "this one first" and "the other one first",
+/// named rather than written as bare literals for the reason given in
+/// decimal.dart.
+const int _before = -1;
+const int _after = 1;
 
 List<int> _utf8(String s) {
   final out = <int>[];

@@ -77,6 +77,20 @@ func samples() []sample {
 			),
 		},
 		{
+			reference: domain.SampleReferencePrefix + "0004",
+			title:     "Sample: one of everything, so every sentence is read once in the singular",
+			filename:  "sample-singular.csv",
+			runDate:   "2026-02-05",
+			key:       "id",
+			source: joinCRLF(
+				"id,amount,note",
+				"A-1,1.005,first",
+				"a-1,2,second",
+				"A-1,3,third",
+				"B-2,4,fourth,extra",
+			),
+		},
+		{
 			reference: domain.SampleReferencePrefix + "0003",
 			title:     "Sample: paging with the ORDER BY and the cursor under two rules",
 			filename:  "sample-paging.csv",

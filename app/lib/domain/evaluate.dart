@@ -264,8 +264,9 @@ Report evaluate(
     add(RuleCodes.rowRagged, true, Finding(
       findingNo: 0, ruleCode: '', tier: Tier.file,
       row: table.ragged[0].row, line: table.ragged[0].line, affectedRows: rows,
-      detail: '${plural(rows, 'row', 'rows')} of the ${table.rows.length} carry '
-          'a different number of fields from the header\'s ${table.columns.length}',
+      detail: '${plural(rows, 'row', 'rows')} of the ${table.rows.length} '
+          '${verb(rows, 'carries', 'carry')} a different number of fields from '
+          'the header\'s ${table.columns.length}',
       evidence: _raggedEvidence(table.ragged, settings.exampleKeys, table.columns.length),
     ));
   }
@@ -280,9 +281,8 @@ Report evaluate(
       row: keys.rows[repeated[0]], line: keys.lines[repeated[0]],
       column: keyColumnUsed, affectedRows: rows,
       detail: '${plural(repeated.length, 'key', 'keys')} in ${quoted(keyColumnUsed)} '
-          'already repeats before any consumer reads it: '
-          '${plural(repeated.length, 'repeated key', 'repeated keys')} cover '
-          '${plural(rows, 'row', 'rows')}',
+          'already ${verb(repeated.length, 'repeats', 'repeat')} before any '
+          'consumer reads it, over ${plural(rows, 'row', 'rows')}',
       evidence: keys.evidenceFor(repeated, settings.exampleKeys,
           (i) => 'appears in ${plural(keys.counts[i], 'row', 'rows')}'),
     ));
@@ -473,8 +473,8 @@ void _evaluateKeys(
       detail: 'under ${quoted(c.code)}, '
           '${plural(lost + merged.length, 'distinct key', 'distinct keys')} '
           'collapse into ${plural(merged.length, 'key', 'keys')}, so '
-          '${plural(rows, 'row', 'rows')} end up sharing a key with a row that '
-          'had a different one in the file',
+          '${plural(rows, 'row', 'rows')} ${verb(rows, 'ends up', 'end up')} '
+          'sharing a key with a row that had a different one in the file',
       evidence: _mergeEvidence(keys, merged, settings.exampleKeys),
     ));
   }
@@ -600,7 +600,8 @@ void _evaluateCells(
         column: table.columns[j], row: rounded[0].row, line: rounded[0].line,
         affectedRows: rounded.length,
         detail: '${plural(rounded.length, 'cell', 'cells')} of the $numCells '
-            'numbers in ${quoted(table.columns[j])} come back from '
+            'numbers in ${quoted(table.columns[j])} '
+            '${verb(rounded.length, 'comes', 'come')} back from '
             '${quoted(c.code)} as a different number from the one the file spells',
         evidence: _roundedEvidence(rounded, settings.exampleKeys),
       ));
@@ -970,4 +971,9 @@ String quotedList(List<String> items) {
 
 String plural(int n, String one, String many) => n == 1 ? '1 $one' : '$n $many';
 
-String isAre(int n) => n == 1 ? 'is' : 'are';
+/// Agrees a verb with the count that comes before it. A report that says
+/// "1 cell come back" reads like a report nobody proof-read.
+String verb(int n, String one, String many) => n == 1 ? one : many;
+
+/// The commonest of those.
+String isAre(int n) => verb(n, 'is', 'are');

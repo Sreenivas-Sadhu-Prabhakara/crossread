@@ -114,7 +114,7 @@
   <h2>What it looks like</h2>
   <p>One of the sample files is an order export whose ids are longer than a
   binary64 number can hold. Run it from a terminal:</p>
-  <pre>$ crossread sample-orders.csv --key=order_id
+  <pre>$ crossread --key=order_id sample-orders.csv
 
 sample-orders.csv:2: rows   CR-KEY-MERGE  under "ieee754", four distinct keys
   collapse into two keys, so four rows end up sharing a key with a row that had
