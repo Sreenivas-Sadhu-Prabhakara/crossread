@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Web interface not built</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 16px/1.6 system-ui, sans-serif; margin: 0; padding: 3rem 1.5rem; max-width: 42rem; }
+  code { background: rgba(127,127,127,.18); padding: .1em .35em; border-radius: .25em; }
+</style>
+</head>
+<body>
+<h1>Web interface not built</h1>
+<p>
+  The server is running and the JSON API is available under <code>/api/</code>.
+  The browser interface is not in this binary: it is compiled separately and
+  copied into <code>backend/cmd/server/webdist/</code> before the binary is
+  built. Run the web build script, then rebuild.
+</p>
+<p>Check the server is up: <code>curl http://127.0.0.1:8080/api/health</code></p>
+</body>
+</html>

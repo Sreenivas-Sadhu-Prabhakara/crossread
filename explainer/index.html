@@ -1,0 +1,266 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How a job quote is worked out</title>
+<meta name="description" content="Every formula the job-pricing tool uses, with a worked example you can follow on paper.">
+<style>
+  :root{
+    --bg:#f7f7f4; --card:#ffffff; --ink:#16201b; --muted:#54635b;
+    --line:#e0e5e1; --accent:#eef3ee; --mark:#8a5b00;
+  }
+  @media (prefers-color-scheme:dark){
+    :root{ --bg:#101513; --card:#171e1a; --ink:#e7eee9; --muted:#9aaca2;
+           --line:#253029; --accent:#182320; --mark:#e0b25a; }
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0}
+  body{background:var(--bg); color:var(--ink);
+       font:17px/1.6 Georgia,"Iowan Old Style","Times New Roman",serif;
+       font-variant-numeric:tabular-nums}
+  main{max-width:46rem; margin:0 auto; padding:0 1.2rem 5rem}
+  header{padding:3.5rem 0 1.5rem; border-bottom:1px solid var(--line)}
+  h1{font-size:2.1rem; line-height:1.2; margin:0 0 .4rem}
+  h2{font-size:1.35rem; margin:2.6rem 0 .6rem}
+  h3{font-size:1.05rem; margin:1.6rem 0 .4rem;
+     font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  p,li{margin:.7rem 0}
+  .lede{color:var(--muted); font-size:1.12rem}
+  .card{background:var(--card); border:1px solid var(--line); border-radius:.6rem;
+        padding:1rem 1.2rem; margin:1.2rem 0}
+  table{border-collapse:collapse; margin:1rem 0; font-size:.95rem}
+  th,td{border-bottom:1px solid var(--line); padding:.45rem .7rem; text-align:left;
+        vertical-align:top}
+  th{font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+     font-size:.8rem; letter-spacing:.04em; text-transform:uppercase; color:var(--muted)}
+  td.n,th.n{text-align:right; white-space:nowrap}
+  code,.f{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace; font-size:.92em}
+  .f{background:var(--accent); padding:.12rem .35rem; border-radius:.25rem}
+  .formula{background:var(--accent); border-left:.2rem solid var(--line);
+           padding:.8rem 1rem; margin:.9rem 0; overflow-x:auto}
+  .tag{font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+       font-size:.72rem; letter-spacing:.03em; text-transform:uppercase;
+       color:var(--mark); white-space:nowrap}
+  footer{margin-top:3rem; padding-top:1.2rem; border-top:1px solid var(--line);
+         color:var(--muted); font-size:.92rem}
+  ul{padding-left:1.2rem}
+</style>
+</head>
+<body>
+<main>
+
+<header>
+  <h1>How a job quote is worked out</h1>
+  <p class="lede">This is the whole arithmetic, written out. Nothing below is
+  hidden inside the program: if you have a pen and the rate card, you can get the
+  same number the screen gets.</p>
+</header>
+
+<section data-section="problem">
+  <h2>The problem</h2>
+
+  <p>A customer stands at the counter and asks what the wall unit will cost. You
+  know the job: three sheets of board, about four and a half hours on it, and the
+  visible edges finished. You work it out on the back of a card while they wait.</p>
+
+  <p>The next week the same customer comes back for a second, identical unit, and
+  the number you give them is different. Not because anything changed, but because
+  the first time you counted four hours and the second time five, and because the
+  edging was eighteen feet both times but you only charged for it once.</p>
+
+  <p>The arithmetic is not hard. Doing the same arithmetic the same way, twice,
+  with somebody waiting, is hard. That is the whole of what this tool does.</p>
+
+  <div class="card">
+    <h3>The wall unit, priced</h3>
+    <table>
+      <tr>
+        <th>Line</th><th>Quantity</th><th class="n">Unit rate</th><th class="n">Amount</th>
+      </tr>
+      <tr>
+        <td>Sheet material</td>
+        <td><span data-prov="own">3.000 sheet</span></td>
+        <td class="n"><span data-prov="default" data-repro="rate:material_sheet:rate">&#8377;1,200.00</span></td>
+        <td class="n"><span data-prov="default" data-repro="job:DEMO-0001:line1:amount">&#8377;3,600.00</span></td>
+      </tr>
+      <tr>
+        <td>Labour, per hour</td>
+        <td><span data-prov="own">4.500 hour</span></td>
+        <td class="n"><span data-prov="default" data-repro="rate:labour_hour:rate">&#8377;250.00</span></td>
+        <td class="n"><span data-prov="default" data-repro="job:DEMO-0001:line2:amount">&#8377;1,125.00</span></td>
+      </tr>
+      <tr>
+        <td>Edge finishing, per running foot</td>
+        <td><span data-prov="own">18.000 running ft</span></td>
+        <td class="n"><span data-prov="default" data-repro="rate:edge_finish_ft:rate">&#8377;40.00</span></td>
+        <td class="n"><span data-prov="default" data-repro="job:DEMO-0001:line3:amount">&#8377;720.00</span></td>
+      </tr>
+      <tr>
+        <td colspan="3"><b>Total</b></td>
+        <td class="n"><b><span data-prov="default" data-repro="job:DEMO-0001:total">&#8377;5,445.00</span></b></td>
+      </tr>
+    </table>
+    <p class="lede">The quantities are yours. The three unit rates are the
+    placeholders the tool ships with, and you are meant to replace them with your
+    own before you quote anybody.</p>
+  </div>
+</section>
+
+<section data-section="math">
+  <h2>The math, in full</h2>
+
+  <p>Five steps, in this order. Nothing else happens.</p>
+
+  <h3>1. The billed quantity</h3>
+
+  <p>Each rate on your card carries three limits: the smallest quantity it is ever
+  billed at, the step it is billed in, and the largest quantity one line of it can
+  carry. What you type is turned into what you bill like this:</p>
+
+  <div class="formula">
+<code>billed = round_up(requested, step)<br>
+if billed &lt; minimum: billed = minimum<br>
+if billed &gt; maximum: billed = maximum<br>
+if billed &#8804; 0: nothing is billable</code>
+  </div>
+
+  <p>Each rule that fires clears the flag of the rule before it, because only the
+  last rule to touch the number decided it. Whichever one decided it is named on
+  the line, so a quantity that was moved is never shown as if you had typed it.</p>
+
+  <p>Labour here is billed in steps of half an hour. Ask for
+  <span class="f" data-prov="own">2.200</span> hours and you are billed
+  <span class="f" data-repro="job:DEMO-0003:line1:billed">2.500</span>, and the
+  line says so.</p>
+
+  <h3>2. The line amount</h3>
+
+  <p>Quantities are carried as thousandths of a unit and money as whole paise, so
+  the multiplication is done in whole numbers and divided back down:</p>
+
+  <div class="formula">
+<code>amount_paise = billed_thousandths &#215; rate_paise / 1000</code>
+  </div>
+
+  <p>That division truncates. Any fraction of a paisa is dropped rather than
+  rounded up, so the computed amount is never more than the exact product.</p>
+
+  <h3>3. The subtotal</h3>
+
+  <div class="formula"><code>subtotal = sum of the amounts of the billable lines</code></div>
+
+  <p>A line with nothing billable on it contributes nothing and is not counted. If
+  no line on the job is billable, there is no subtotal and no price: the screen
+  says so instead of showing a total of zero.</p>
+
+  <h3>4. The minimum charge</h3>
+
+  <p>One setting on your card is the least you will take for turning the machine
+  on at all. It is applied to the job, never to a line:</p>
+
+  <div class="formula">
+<code>total = subtotal<br>
+if subtotal &lt; minimum_job_charge: total = minimum_job_charge</code>
+  </div>
+
+  <p>An hour of labour on its own comes to
+  <span data-prov="default" data-repro="job:DEMO-0002:subtotal">&#8377;250.00</span>,
+  which is under the shipped minimum of
+  <span data-prov="default" data-repro="job:DEMO-0002:minimumCharge">&#8377;500.00</span>,
+  so the job is quoted at
+  <span data-prov="default" data-repro="job:DEMO-0002:total">&#8377;500.00</span>
+  and the quote says the minimum was what decided it.</p>
+
+  <h3>5. How long the price stands</h3>
+
+  <div class="formula"><code>valid_until = job_date + validity_days</code></div>
+
+  <p>The other whole-job setting is how many days a quoted price stays good for.
+  It is plain calendar addition.</p>
+
+  <h3>A third worked example</h3>
+
+  <p>Two and a bit hours plus one local delivery, with the half-hour step doing
+  the only adjustment:</p>
+
+  <table>
+    <tr><th>Line</th><th>Asked for</th><th>Billed</th><th class="n">Unit rate</th><th class="n">Amount</th></tr>
+    <tr>
+      <td>Labour, per hour</td><td><span data-prov="own">2.200 hour</span></td><td><span data-prov="own">2.500 hour</span></td>
+      <td class="n"><span data-prov="default">&#8377;250.00</span></td>
+      <td class="n"><span data-prov="default" data-repro="job:DEMO-0003:line1:amount">&#8377;625.00</span></td>
+    </tr>
+    <tr>
+      <td>Local delivery, per trip</td><td><span data-prov="own">1.000 trip</span></td><td><span data-prov="own">1.000 trip</span></td>
+      <td class="n"><span data-prov="default" data-repro="rate:delivery_local:rate">&#8377;300.00</span></td>
+      <td class="n"><span data-prov="default">&#8377;300.00</span></td>
+    </tr>
+    <tr>
+      <td colspan="4"><b>Total, above the minimum, so the subtotal stands</b></td>
+      <td class="n"><b><span data-prov="default" data-repro="job:DEMO-0003:total">&#8377;925.00</span></b></td>
+    </tr>
+  </table>
+
+  <p>Every figure in the three tables above is marked in the page source with the
+  name of the thing that produces it, and a script in the repository starts the
+  service against the sample data and checks each one still matches. A number in
+  this explainer that the program no longer produces is a build failure, not a
+  stale sentence.</p>
+</section>
+
+<section data-section="provenance">
+  <h2>Where each number comes from</h2>
+
+  <p>Every figure on this page is one of two kinds, and the page says which.</p>
+
+  <table>
+    <tr><th>Label</th><th>Means</th></tr>
+    <tr>
+      <td><span class="tag">your own data</span></td>
+      <td>A quantity or a rate you typed. The tool has no opinion about it.</td>
+    </tr>
+    <tr>
+      <td><span class="tag">editable default, uncited</span></td>
+      <td>A figure the tool ships with. It is a round placeholder chosen to be
+      obviously a placeholder, not a researched or surveyed rate, and it is meant
+      to be replaced.</td>
+    </tr>
+  </table>
+
+  <p>There is no third kind on this page, because nothing here is a cited figure.
+  The tool ships no researched rates and quotes no source for a price. Where a
+  figure was computed from a mixture, it takes the weaker of its parts: a total
+  built on a shipped placeholder is itself a shipped placeholder, however many of
+  your own quantities went into it. That is why every amount in the worked
+  examples is marked as a default and not as your data.</p>
+
+  <p>On the rate card screen each row says whether it is still the shipped
+  default or your own figure, and the moment you change a row it becomes yours
+  permanently. A later version of the tool may improve a default you never
+  touched; it will not touch one you chose.</p>
+
+  <h2>Honest limits</h2>
+</section>
+
+<ul data-section="limits">
+  <li>This tool prices a job from a rate card you keep yourself, and it cannot know what a job ought to cost.</li>
+  <li>Every rate it ships with is a round placeholder, not a researched market rate, and you are expected to replace each one with your own.</li>
+  <li>It does not raise an invoice, work out tax, track payments or keep a ledger.</li>
+  <li>It holds one shop's rate card and jobs, on one machine, with no account and no second person.</li>
+  <li>Your data lives in one SQLite file on your own machine, nothing here copies it anywhere, and there is no backup.</li>
+  <li>A price it has already quoted is a snapshot, so editing a rate afterwards does not move a quote you have already given someone.</li>
+  <li>It is wrong for any trade whose price is not a quantity times a rate: anything sold by negotiation, by weight band, or against a published tariff.</li>
+</ul>
+
+<footer data-section="no-leak">
+  <p>This page exists to be checked against, not to sell anything. It carries no
+  tracking, no analytics and no fonts or scripts fetched from anywhere else; the
+  only thing it links to is the tool it describes. Nothing on it is a claim about
+  how many people use the tool, or how well, because there is no honest way to
+  put a number on either.</p>
+</footer>
+
+</main>
+</body>
+</html>

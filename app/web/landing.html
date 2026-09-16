@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="en">
+<head>
+<base href="__BASE_HREF__">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Job pricing — quote a job from your own rate card</title>
+<meta name="description" content="Price a custom job from a rate card you keep yourself: line quantities times your unit rates, your minimum charge, and a total you can save at the figure you quoted.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Job pricing — quote a job from your own rate card">
+<meta property="og:description" content="Price a custom job from a rate card you keep yourself. Runs on your own machine against your own database.">
+<meta property="og:url" content="__SITE_URL__">
+<meta property="og:image" content="__SITE_URL__icons/Icon-512.png">
+<link rel="icon" type="image/png" href="favicon.png">
+<style>
+  :root{
+    --bg:#f7f7f4; --card:#ffffff; --ink:#16201b; --muted:#54635b;
+    --brand:#15683c; --brand-ink:#0b3a21; --line:#e0e5e1; --accent:#eef3ee;
+  }
+  @media (prefers-color-scheme:dark){
+    :root{ --bg:#101513; --card:#171e1a; --ink:#e7eee9; --muted:#9aaca2;
+           --brand:#3ea56d; --brand-ink:#bfe4cd; --line:#253029; --accent:#182320; }
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0}
+  body{background:var(--bg); color:var(--ink);
+       font:16px/1.6 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+       font-variant-numeric:tabular-nums}
+  .wrap{max-width:62rem; margin:0 auto; padding:0 1.25rem}
+  header{padding:4rem 0 1rem; text-align:center}
+  h1{font-size:2.6rem; line-height:1.15; letter-spacing:-.02em; margin:.2em 0 .25em}
+  h2{font-size:1.5rem; margin:2.5rem 0 .6rem}
+  h3{font-size:1.05rem; margin:1.4rem 0 .3rem}
+  .eyebrow{color:var(--brand); font-weight:700; letter-spacing:.09em;
+           text-transform:uppercase; font-size:.8rem}
+  .tag{color:var(--muted); font-size:1.15rem; max-width:40rem; margin:.5rem auto 0}
+  .demo{background:var(--card); border:1px solid var(--line); border-radius:1rem;
+        padding:.75rem; margin:2rem 0 .5rem}
+  #flutter-app{position:relative; width:100%; height:78vh; min-height:34rem;
+               border-radius:.7rem; overflow:hidden; background:var(--bg)}
+  .demo-note{color:var(--muted); font-size:.9rem; text-align:center; margin:.6rem 0 0}
+  .cols{display:grid; grid-template-columns:1fr 1fr; gap:1.5rem; margin:1.5rem 0}
+  @media (max-width:52rem){ .cols{grid-template-columns:1fr} h1{font-size:2rem} }
+  .card{background:var(--card); border:1px solid var(--line);
+        border-radius:.8rem; padding:1.1rem 1.3rem}
+  code{background:var(--accent); padding:.1rem .35rem; border-radius:.25rem;
+       font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace; font-size:.9em}
+  table{border-collapse:collapse; width:100%; font-size:.95rem}
+  th,td{border-bottom:1px solid var(--line); padding:.4rem .5rem; text-align:left}
+  td.n,th.n{text-align:right; white-space:nowrap}
+  ul{padding-left:1.15rem}
+  li{margin:.45rem 0}
+  a{color:var(--brand)}
+  .faq dt{font-weight:650; margin-top:1.1rem}
+  .faq dd{margin:.3rem 0 0; color:var(--muted)}
+  footer{color:var(--muted); font-size:.88rem; text-align:center;
+         padding:3rem 0 4rem; border-top:1px solid var(--line); margin-top:3rem}
+</style>
+</head>
+<body>
+
+<div class="wrap">
+
+  <header>
+    <div class="eyebrow">Job pricing</div>
+    <h1>Quote a job from your own rate card</h1>
+    <p class="tag">Type the lines. It multiplies each quantity by your unit rate,
+    applies your minimum charge, and gives you a total you can save at the figure
+    you actually quoted.</p>
+  </header>
+
+  <div class="demo">
+    <div id="flutter-app"></div>
+  </div>
+  <p class="demo-note">This is the whole tool, running in your browser with
+  nothing behind it. The jobs it starts with are made up and marked SAMPLE; edits
+  you make here are thrown away when you reload, and nothing you type leaves the
+  page.</p>
+
+  <div class="cols">
+    <div class="card">
+      <h2>What it does</h2>
+      <ul>
+        <li>Keeps a rate card: a unit rate, a minimum quantity, a billing step and
+        a maximum for each thing you charge for.</li>
+        <li>Prices a job line by line, and names the rule whenever it bills a
+        different quantity from the one you asked for.</li>
+        <li>Applies one minimum charge to the job, never to a line.</li>
+        <li>Saves the quote as a snapshot, so changing a rate later does not move
+        a price you have already given someone.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h2>What it is</h2>
+      <p>One Go program that serves this interface and a JSON API, against one
+      SQLite file it makes for you. Money is whole paise, quantities are thousandths
+      of a unit, and no figure on a quote has been through a floating-point
+      number.</p>
+      <p>Start it with <code>--seed=demo</code> and it fills itself with the same
+      made-up jobs you see above, so you can look around before typing anything
+      real.</p>
+    </div>
+  </div>
+
+  <h2>A worked example</h2>
+  <p>Three sheets of board, four and a half hours of labour, eighteen running feet
+  of edge finishing, at the placeholder rates the tool ships with:</p>
+  <table>
+    <tr><th>Line</th><th>Quantity</th><th class="n">Unit rate</th><th class="n">Amount</th></tr>
+    <tr><td>Sheet material</td><td>3.000 sheet</td><td class="n">&#8377;1,200.00</td><td class="n">&#8377;3,600.00</td></tr>
+    <tr><td>Labour, per hour</td><td>4.500 hour</td><td class="n">&#8377;250.00</td><td class="n">&#8377;1,125.00</td></tr>
+    <tr><td>Edge finishing</td><td>18.000 running ft</td><td class="n">&#8377;40.00</td><td class="n">&#8377;720.00</td></tr>
+    <tr><td colspan="3"><b>Total</b></td><td class="n"><b>&#8377;5,445.00</b></td></tr>
+  </table>
+  <p>Those three unit rates are round placeholders, not researched market rates.
+  Every formula behind the total, and where each number comes from, is written out
+  in full on the companion page:
+  <a href="__EXPLAINER_URL__">how a job quote is worked out</a>.</p>
+
+  <h2 id="faq">Questions</h2>
+  <dl class="faq">
+    <dt>Does it need an internet connection?</dt>
+    <dd>No. The program runs on your own machine and talks to your own database.
+    This page is the only part that is on the web, and it makes no request of its
+    own once it has loaded.</dd>
+
+    <dt>Where is my data kept?</dt>
+    <dd>In one SQLite file on your own machine. Nothing here copies it anywhere,
+    and there is no backup, so copying that file is your job.</dd>
+
+    <dt>Can two people use it at once?</dt>
+    <dd>It is built for one shop on one machine. There is no account, no login and
+    no second person.</dd>
+
+    <dt>What happens to a quote when I change a rate?</dt>
+    <dd>Nothing. A saved job keeps the figures it was priced at, so a price you
+    have already given somebody cannot move under you.</dd>
+
+    <dt>Will an update overwrite the rates I have set?</dt>
+    <dd>No. Every rate the tool ships with is marked as a shipped default, and the
+    moment you change one it is marked as yours. A later version can improve a
+    default you never touched, and will leave alone any figure you chose.</dd>
+
+    <dt>Does it raise invoices or work out tax?</dt>
+    <dd>No. It works out what to charge, and stops there.</dd>
+  </dl>
+
+  <h2>Honest limits</h2>
+  <ul data-section="limits">
+    <li>This tool prices a job from a rate card you keep yourself, and it cannot know what a job ought to cost.</li>
+    <li>Every rate it ships with is a round placeholder, not a researched market rate, and you are expected to replace each one with your own.</li>
+    <li>It does not raise an invoice, work out tax, track payments or keep a ledger.</li>
+    <li>It holds one shop's rate card and jobs, on one machine, with no account and no second person.</li>
+    <li>Your data lives in one SQLite file on your own machine, nothing here copies it anywhere, and there is no backup.</li>
+    <li>A price it has already quoted is a snapshot, so editing a rate afterwards does not move a quote you have already given someone.</li>
+    <li>It is wrong for any trade whose price is not a quantity times a rate: anything sold by negotiation, by weight band, or against a published tariff.</li>
+  </ul>
+
+  <footer>
+    Job pricing. Free, MIT-licensed, and run by you on your own machine.
+  </footer>
+
+</div>
+
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "Job pricing",
+  "applicationCategory": "BusinessApplication",
+  "operatingSystem": "macOS, Linux, Windows",
+  "url": "__SITE_URL__",
+  "description": "Price a custom job from a rate card you keep yourself: line quantities times your unit rates, your minimum charge, and a total you can save at the figure you quoted.",
+  "license": "https://opensource.org/licenses/MIT",
+  "offers": { "@type": "Offer", "price": "0", "priceCurrency": "INR" }
+}
+</script>
+
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    {
+      "@type": "Question",
+      "name": "Does it need an internet connection?",
+      "acceptedAnswer": { "@type": "Answer", "text": "No. The program runs on your own machine and talks to your own database. This page is the only part that is on the web, and it makes no request of its own once it has loaded." }
+    },
+    {
+      "@type": "Question",
+      "name": "Where is my data kept?",
+      "acceptedAnswer": { "@type": "Answer", "text": "In one SQLite file on your own machine. Nothing here copies it anywhere, and there is no backup, so copying that file is your job." }
+    },
+    {
+      "@type": "Question",
+      "name": "Can two people use it at once?",
+      "acceptedAnswer": { "@type": "Answer", "text": "It is built for one shop on one machine. There is no account, no login and no second person." }
+    },
+    {
+      "@type": "Question",
+      "name": "What happens to a quote when I change a rate?",
+      "acceptedAnswer": { "@type": "Answer", "text": "Nothing. A saved job keeps the figures it was priced at, so a price you have already given somebody cannot move under you." }
+    },
+    {
+      "@type": "Question",
+      "name": "Will an update overwrite the rates I have set?",
+      "acceptedAnswer": { "@type": "Answer", "text": "No. Every rate the tool ships with is marked as a shipped default, and the moment you change one it is marked as yours. A later version can improve a default you never touched, and will leave alone any figure you chose." }
+    },
+    {
+      "@type": "Question",
+      "name": "Does it raise invoices or work out tax?",
+      "acceptedAnswer": { "@type": "Answer", "text": "No. It works out what to charge, and stops there." }
+    }
+  ]
+}
+</script>
+
+<script src="flutter.js" defer></script>
+<script>/*FLUTTER_BUILD_CONFIG*/</script>
+<script>
+  // The loader needs _flutter.buildConfig, which only the generated
+  // flutter_bootstrap.js carries. scripts/build-web.sh lifts it out of that file
+  // and writes it into the placeholder above; without that step this page would
+  // load and show nothing but the text.
+  window.addEventListener('load', function () {
+    window._flutter.loader.load({
+      config: { hostElement: document.querySelector('#flutter-app') }
+    });
+  });
+</script>
+
+</body>
+</html>
