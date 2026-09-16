@@ -350,12 +350,14 @@ replays every captured case on every run.</p>
 </table>
 
 <p>Read the right-hand column again. It says what the claim rests on, and just as
-importantly what it does not: no spreadsheet, no hosted warehouse and no database
-server was run, because none of them was on the machine this was built on. So no
-consumer here wears a product's name, and nothing on this page says what any
-product would do with your file. A consumer added without a captured file is
-labelled UNVERIFIED in the interface, its findings are left out of the headline,
-and a kept run carrying one is refused.</p>
+importantly what it does not. Where a product is named there — the sqlite3 shell
+— it is named because the file beside it was captured by running that shell. No
+spreadsheet and no hosted warehouse appears in that column at all, because
+neither was on the machine this was built on, so no consumer here stands in for
+one and nothing on this page says what any such product would do with your file.
+A consumer added without a captured file is labelled UNVERIFIED in the interface,
+its findings are left out of the headline, and a kept run carrying one is
+refused.</p>
 
 <h3>The two cited sentences</h3>
 <p>Both are doc comments in the Go standard library, which is the reader this
@@ -441,7 +443,7 @@ keeps fifteen significant digits does with the same one.</p>
 <h2>Honest limits</h2>
 <ul data-section="limits">
 <li>crossread reads one delimited file under the ways of reading it that its corpus names, and reports where two of them disagree. It never says which reading is the right one for your data.</li>
-<li>It is not a prediction of what any named product will do with your file. Nothing in it was captured from a spreadsheet, a hosted warehouse or a database server, because none of those was on the machine it was built on.</li>
+<li>It is not a prediction of what any named product will do with your file. Each reading rule names the engines it was actually captured against, and no spreadsheet and no hosted warehouse was among them.</li>
 <li>A reading rule with no captured file behind it is labelled UNVERIFIED, its findings are kept out of the headline, and a run carrying one cannot be saved.</li>
 <li>Every figure it produces is a count over the rows. There is no per-value inspector and there is not meant to be one, because a single cell has no divergence to report.</li>
 <li>A page walk here is a walk over the distinct keys in your file under the two rules you name. It is not a measurement of a query you have running.</li>

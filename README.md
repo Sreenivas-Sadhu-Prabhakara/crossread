@@ -118,9 +118,11 @@ and recording only what the two engines agreed on. `scripts/capture_fixtures.sh`
 is that capture, and `backend/domain/fixtures_test.go` replays every captured case
 on every test run. Each file names the engines that produced it.
 
-Nothing was captured from a spreadsheet, a hosted warehouse or a database server,
-because none of those is on this machine. So no consumer wears a product's name
-and nothing anywhere says what a named product will do with your file. A consumer
+Where a product is named in that column — the `sqlite3` shell — it is named
+because the file beside it was captured by running that shell. No spreadsheet and
+no hosted warehouse appears there at all, because neither is on this machine, so
+no consumer stands in for one and nothing anywhere says what such a product will
+do with your file. A consumer
 added with no golden file is labelled UNVERIFIED in the interface, its findings
 are shown but kept out of the headline, and a kept run carrying one is refused.
 
@@ -189,7 +191,7 @@ reader-facing pages. It prints `ALL VERIFY GREEN` only when every check passes.
 
 <!-- limits:start -->
 - crossread reads one delimited file under the ways of reading it that its corpus names, and reports where two of them disagree. It never says which reading is the right one for your data.
-- It is not a prediction of what any named product will do with your file. Nothing in it was captured from a spreadsheet, a hosted warehouse or a database server, because none of those was on the machine it was built on.
+- It is not a prediction of what any named product will do with your file. Each reading rule names the engines it was actually captured against, and no spreadsheet and no hosted warehouse was among them.
 - A reading rule with no captured file behind it is labelled UNVERIFIED, its findings are kept out of the headline, and a run carrying one cannot be saved.
 - Every figure it produces is a count over the rows. There is no per-value inspector and there is not meant to be one, because a single cell has no divergence to report.
 - A page walk here is a walk over the distinct keys in your file under the two rules you name. It is not a measurement of a query you have running.

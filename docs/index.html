@@ -148,9 +148,9 @@ sample-orders.csv:2: rows   CR-KEY-MERGE  under "ieee754", four distinct keys
     once it has loaded.</dd>
 
     <dt>Does it tell me what Excel, BigQuery or Postgres will do with my file?</dt>
-    <dd>No, and it never claims to. It computes what a stated reading rule does.
-    Nothing in it was captured from a spreadsheet, a hosted warehouse or a
-    database server, so no rule in it carries a product's name.</dd>
+    <dd>No, and it never claims to. It computes what a stated reading rule does,
+    and every rule prints the engines it was captured against. No spreadsheet and
+    no hosted warehouse is among them, so no rule here stands in for one.</dd>
 
     <dt>What makes a reading rule "captured"?</dt>
     <dd>A golden file beside it, recording what a second, independent engine made
@@ -176,7 +176,7 @@ sample-orders.csv:2: rows   CR-KEY-MERGE  under "ieee754", four distinct keys
   <h2>Honest limits</h2>
   <ul data-section="limits">
     <li>crossread reads one delimited file under the ways of reading it that its corpus names, and reports where two of them disagree. It never says which reading is the right one for your data.</li>
-    <li>It is not a prediction of what any named product will do with your file. Nothing in it was captured from a spreadsheet, a hosted warehouse or a database server, because none of those was on the machine it was built on.</li>
+    <li>It is not a prediction of what any named product will do with your file. Each reading rule names the engines it was actually captured against, and no spreadsheet and no hosted warehouse was among them.</li>
     <li>A reading rule with no captured file behind it is labelled UNVERIFIED, its findings are kept out of the headline, and a run carrying one cannot be saved.</li>
     <li>Every figure it produces is a count over the rows. There is no per-value inspector and there is not meant to be one, because a single cell has no divergence to report.</li>
     <li>A page walk here is a walk over the distinct keys in your file under the two rules you name. It is not a measurement of a query you have running.</li>
@@ -219,7 +219,7 @@ sample-orders.csv:2: rows   CR-KEY-MERGE  under "ieee754", four distinct keys
     {
       "@type": "Question",
       "name": "Does it tell me what Excel, BigQuery or Postgres will do with my file?",
-      "acceptedAnswer": { "@type": "Answer", "text": "No, and it never claims to. It computes what a stated reading rule does. Nothing in it was captured from a spreadsheet, a hosted warehouse or a database server, so no rule in it carries a product's name." }
+      "acceptedAnswer": { "@type": "Answer", "text": "No, and it never claims to. It computes what a stated reading rule does, and every rule prints the engines it was captured against. No spreadsheet and no hosted warehouse is among them, so no rule here stands in for one." }
     },
     {
       "@type": "Question",
