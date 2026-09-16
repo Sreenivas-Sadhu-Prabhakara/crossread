@@ -126,6 +126,36 @@ class OrderRegime {
   static bool isComputable(String v) => isKnown(v) && v != none;
 }
 
+/// The reading rule one shipped golden file was captured against.
+class FixtureRegimes {
+  const FixtureRegimes(this.value, this.identity, this.order);
+  final String value;
+  final String identity;
+  final String order;
+}
+
+/// Every golden file this build carries under backend/domain/testdata, against
+/// the reading rule it was captured for.
+///
+/// It is a port of shippedFixtures in backend/domain/consumer.go, and
+/// app/test/data/seed_parity_test.dart fails if the two ever drift apart. The
+/// browser demo evaluates in Dart, so without this table it would have gone on
+/// calling an edited consumer verified while the server did not.
+const Map<String, FixtureRegimes> shippedFixtures = <String, FixtureRegimes>{
+  'fixture_bytes_exact.json':
+      FixtureRegimes(ValueRegime.text, IdentityRegime.exact, OrderRegime.bytes),
+  'fixture_ascii_ci.json': FixtureRegimes(
+      ValueRegime.text, IdentityRegime.asciiFold, OrderRegime.asciiFold),
+  'fixture_int64.json':
+      FixtureRegimes(ValueRegime.int64, IdentityRegime.value, OrderRegime.value),
+  'fixture_ieee754.json': FixtureRegimes(
+      ValueRegime.ieee754, IdentityRegime.value, OrderRegime.value),
+  'fixture_sig15.json':
+      FixtureRegimes(ValueRegime.sig15, IdentityRegime.value, OrderRegime.value),
+  'fixture_numeric2.json': FixtureRegimes(
+      ValueRegime.fixed2, IdentityRegime.value, OrderRegime.value),
+};
+
 /// One row of the consumer corpus: one way of reading a delimited file.
 class Consumer {
   const Consumer({
@@ -161,7 +191,32 @@ class Consumer {
   final bool active;
   final Source source;
 
-  bool get verified => fixtureId.trim().isNotEmpty;
+  /// Whether a golden fixture stands behind this consumer AS IT IS NOW WRITTEN.
+  ///
+  /// It is not enough that the row names a fixture. The name has to be one of
+  /// the golden files this build actually replays on every test run, AND that
+  /// file has to have been captured against the three regimes the row holds
+  /// right now. Anything weaker would let an edit that rewrites the reading
+  /// rule keep the previous rule's capture note, and the interface would go on
+  /// saying a named golden file and two named engines stand behind a rule
+  /// nobody ever ran.
+  ///
+  /// This is a port of Consumer.Verified in backend/domain/consumer.go, and
+  /// [shippedFixtures] is a port of the table beside it.
+  bool get verified {
+    final want = shippedFixtures[fixtureId.trim()];
+    if (want == null) return false;
+    return want.value == valueRegime &&
+        want.identity == identityRegime &&
+        want.order == orderRegime;
+  }
+
+  /// The case that is worse than carrying no fixture at all: the row names a
+  /// real golden file, and that file was captured against a different reading
+  /// rule. The interface says so in those words rather than saying "nobody has
+  /// run anything through this rule", because the reader is looking at a
+  /// fixture name and needs to know why it does not count.
+  bool get fixtureMismatch => fixtureId.trim().isNotEmpty && !verified;
 
   bool get computable =>
       ValueRegime.isComputable(valueRegime) &&

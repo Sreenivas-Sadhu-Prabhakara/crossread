@@ -920,15 +920,23 @@ String _evaluatePaging(
     ));
   }
   if (walk.stopped) {
+    var detail = 'the walk did not finish: ${walk.stoppedReason}. It served '
+        '${plural(walk.pages, 'page', 'pages')} before it was stopped, so the '
+        'counts beside it are a floor and not a total';
+    if (walk.unreached.isNotEmpty) {
+      detail += ', and '
+          '${plural(walk.unreached.length, 'key had', 'keys had')} not yet been '
+          'served when it stopped. Those are not skips: the walk stopped, so '
+          'what a later page would have served is not known';
+    }
     add(RuleCodes.pageNoProgress, inRollup, Finding(
       findingNo: 0, ruleCode: '', tier: Tier.rows,
       consumerCode: sortC.code, otherConsumer: cursorC.code,
-      affectedRows: keys.rowsFor(walk.skipped),
-      detail: 'the walk did not finish: ${walk.stoppedReason}. It served '
-          '${plural(walk.pages, 'page', 'pages')} before it was stopped, so the '
-          'counts beside it are a floor and not a total',
+      affectedRows: keys.rowsFor(walk.unreached),
+      detail: detail,
       evidence: 'a walk that was cut short is reported as cut short; it is never '
-          'reported as a walk that found nothing',
+          'reported as a walk that found nothing, and it is never reported as a '
+          'walk that skipped something',
     ));
   }
   return '${plural(walk.pages, 'page', 'pages')} served over '

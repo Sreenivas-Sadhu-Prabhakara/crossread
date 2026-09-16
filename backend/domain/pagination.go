@@ -71,8 +71,22 @@ type PageWalk struct {
 	// Served counts how many times each key index was served.
 	Served []int
 	// Skipped and Duplicated are key indices, in the walk's own sort order.
+	//
+	// Skipped is populated ONLY by a walk that finished. A key no page had
+	// served when the walk was cut short has not been shown to be a skip: the
+	// walk stopped, so nothing was established about the pages it never got to.
+	// Those keys go to Unreached instead, and a walk that stopped therefore
+	// reports no skips at all. Calling them skips is how the single-mismatch
+	// mode came to print "N keys are never served at all" in the same report as
+	// its own proof that it cannot skip one.
 	Skipped    []int
 	Duplicated []int
+	// Unreached is the keys no page had served at the moment the walk was
+	// stopped. It is only ever non-empty when Stopped is true, and it is
+	// reported under the no-progress finding, which already says its counts are
+	// a floor. A duplicate is not treated this way: a key served on two pages
+	// was observed being served twice, and stopping early cannot un-observe it.
+	Unreached []int
 	// Stopped is true when the walk hit its budget without finishing, which is
 	// its own outcome and is never reported as "nothing found".
 	Stopped bool
@@ -80,10 +94,11 @@ type PageWalk struct {
 	StoppedReason string
 }
 
-// SkippedCount and DuplicatedCount are how many distinct keys landed in each
-// state.
+// SkippedCount, DuplicatedCount and UnreachedCount are how many distinct keys
+// landed in each state.
 func (w PageWalk) SkippedCount() int    { return len(w.Skipped) }
 func (w PageWalk) DuplicatedCount() int { return len(w.Duplicated) }
+func (w PageWalk) UnreachedCount() int  { return len(w.Unreached) }
 
 // PageWalkComparisons bounds the total work one walk may do.
 //
@@ -206,8 +221,13 @@ func WalkPages(cfg PageConfig, sortRule, cursorRule OrderRegime,
 		}
 	}
 
+	// A key nobody served is a SKIP only if the walk got to the end. If the walk
+	// was stopped, the same key is UNREACHED: the walk would have carried on,
+	// and what it would have served is not known.
 	for _, idx := range aOrder {
 		switch {
+		case w.Served[idx] == 0 && w.Stopped:
+			w.Unreached = append(w.Unreached, idx)
 		case w.Served[idx] == 0:
 			w.Skipped = append(w.Skipped, idx)
 		case w.Served[idx] > 1:

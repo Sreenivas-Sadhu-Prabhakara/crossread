@@ -228,6 +228,64 @@ void main() {
       expect(walk.stoppedReason, isNotEmpty);
     });
 
+    test('a walk that was cut short reports no skips', () {
+      // A key no page had served when the walk stopped has not been shown to
+      // be a skip: the walk stopped, so nothing was established about the pages
+      // it never got to. Calling them skips is how the single-mismatch mode
+      // came to print "N keys are never served at all" in the same report as
+      // its own proof that it cannot skip one.
+      final keys = ['apple', 'Banana', 'Cherry', 'date', 'Elder', 'fig', 'Grape'];
+      final readings = textReadings(keys);
+      for (final mode in [PageMode.single, PageMode.split]) {
+        final walk = walkPages(PageConfig(mode: mode, size: 2),
+            OrderRegime.asciiFold, OrderRegime.bytes, readings, readings, 3);
+        expect(walk.ran, isTrue, reason: mode);
+        expect(walk.stopped, isTrue, reason: mode);
+        expect(walk.skipped, isEmpty, reason: mode);
+        expect(walk.unreached, isNotEmpty, reason: mode);
+        // Nothing was dropped on the floor between the two lists.
+        final unserved = walk.served.where((int n) => n == 0).length;
+        expect(walk.skipped.length + walk.unreached.length, unserved,
+            reason: mode);
+      }
+    });
+
+    test('the single configuration never reports a skip, at the size a real '
+        'file reaches', () {
+      // Five thousand keys whose byte order is the exact reverse of their
+      // numeric order make the single-mismatch walk advance one key per page,
+      // so it runs out of comparisons about two thirds of the way through.
+      // Every key it had not reached used to come back as CR-PAGE-SKIP, in the
+      // same report as the sentence "in this configuration a key can be served
+      // twice and cannot be skipped".
+      final rows = StringBuffer('k\n');
+      for (var i = 0; i < 5000; i++) {
+        rows.writeln('-${1000 + i}');
+      }
+      final report = read(rows.toString(),
+          key: 'k',
+          page: const PageConfig(
+              mode: PageMode.single, size: 100,
+              sortConsumer: 'int64', cursorConsumer: 'bytes_exact'));
+      final codes = codesOf(report);
+      expect(codes, isNot(contains(RuleCodes.pageSkip)));
+      // The other half: this file really does reach the cut-off and really
+      // does duplicate, so the expectation above is not passing on a walk that
+      // did nothing.
+      expect(codes, contains(RuleCodes.pageNoProgress));
+      expect(codes, contains(RuleCodes.pageDuplicate));
+      final stopped = report.findings
+          .firstWhere((Finding f) => f.ruleCode == RuleCodes.pageNoProgress);
+      expect(stopped.detail, contains('floor and not a total'));
+      expect(stopped.detail, contains('not skips'));
+      final dup = report.findings
+          .firstWhere((Finding f) => f.ruleCode == RuleCodes.pageDuplicate);
+      expect(dup.detail, contains('cannot be skipped'));
+      for (final f in report.findings) {
+        expect(f.detail, isNot(contains('never served at all')));
+      }
+    });
+
     test('the discordant pairs are counted exactly', () {
       final keys = ['apple', 'Banana', 'Cherry', 'date', 'Elder'];
       final readings = textReadings(keys);

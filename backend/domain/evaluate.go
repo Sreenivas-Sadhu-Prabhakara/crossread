@@ -202,11 +202,21 @@ func Evaluate(req ReadRequest, consumers ConsumerSet, rules RuleSet, settings Re
 		}
 		inRollup := c.Verified()
 		if !inRollup {
+			detail := fmt.Sprintf("%s carries no captured fixture, so everything below it is "+
+				"kept out of the headline", quoted(c.Code))
+			evidence := "a reading rule nobody has run anything through is a guess, and a guess is not counted beside a capture"
+			if c.FixtureMismatch() {
+				detail = fmt.Sprintf("%s names the fixture %s, but that file was captured against a "+
+					"different reading rule from the one this consumer now holds, so it carries no "+
+					"captured fixture for what it does today and everything below it is kept out of "+
+					"the headline", quoted(c.Code), quoted(c.FixtureID))
+				evidence = "a capture stands behind the rule it was captured against and behind nothing else; " +
+					"changing the rule does not carry the capture across"
+			}
 			add(RuleConsumerUnverified, false, Finding{
 				ConsumerCode: c.Code,
-				Detail: fmt.Sprintf("%s carries no captured fixture, so everything below it is "+
-					"kept out of the headline", quoted(c.Code)),
-				Evidence: "a reading rule nobody has run anything through is a guess, and a guess is not counted beside a capture",
+				Detail:       detail,
+				Evidence:     evidence,
 			})
 		}
 
@@ -954,13 +964,20 @@ func evaluatePaging(cfg PageConfig, consumers ConsumerSet, keys *keyIndex,
 		})
 	}
 	if walk.Stopped {
+		detail := fmt.Sprintf("the walk did not finish: %s. It served %s before it was stopped, "+
+			"so the counts beside it are a floor and not a total",
+			walk.StoppedReason, plural(walk.Pages, "page", "pages"))
+		if n := walk.UnreachedCount(); n > 0 {
+			detail += fmt.Sprintf(", and %s not yet been served when it stopped. "+
+				"Those are not skips: the walk stopped, so what a later page would have "+
+				"served is not known", plural(n, "key had", "keys had"))
+		}
 		add(RulePageNoProgress, inRollup, Finding{
 			ConsumerCode: sortC.Code, OtherConsumer: cursorC.Code,
-			AffectedRows: keys.rowsFor(walk.Skipped),
-			Detail: fmt.Sprintf("the walk did not finish: %s. It served %s before it was stopped, "+
-				"so the counts beside it are a floor and not a total",
-				walk.StoppedReason, plural(walk.Pages, "page", "pages")),
-			Evidence: "a walk that was cut short is reported as cut short; it is never reported as a walk that found nothing",
+			AffectedRows: keys.rowsFor(walk.Unreached),
+			Detail:       detail,
+			Evidence: "a walk that was cut short is reported as cut short; it is never reported " +
+				"as a walk that found nothing, and it is never reported as a walk that skipped something",
 		})
 	}
 }

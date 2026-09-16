@@ -492,3 +492,80 @@ func TestTheProfileHeaderIsValidated(t *testing.T) {
 		t.Fatalf("%s", rec.Body.String())
 	}
 }
+
+// TestEditingAConsumersRuleDropsItsVerifiedFlag is the reviewer's PUT, verbatim.
+//
+// A user rewrote all three reading rules of bytes_exact and kept the fixture
+// name and capture note the shipped row came with. The API sent the row back
+// with "verified": true, the consumers screen went on printing "Captured with
+// go1.26.0 (this build) and sqlite3 3.51.0, replayed on every test run from
+// fixture_bytes_exact.json", and the guard that refuses to SAVE a run carrying
+// an unverified consumer never fired, because the row still reported verified.
+func TestEditingAConsumersRuleDropsItsVerifiedFlag(t *testing.T) {
+	h, _ := newTestServer(t)
+
+	rec := do(t, h, "PUT", "/api/consumers/bytes_exact", map[string]any{
+		"label": "Byte-exact text", "valueRegime": "ieee754",
+		"identityRegime": "value", "orderRegime": "value",
+		"fixtureId": "fixture_bytes_exact.json", "capturedBy": "two engines",
+		"basis": "totally different rule now",
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("%d: %s", rec.Code, rec.Body.String())
+	}
+	var got struct {
+		Consumer struct {
+			Verified  bool   `json:"verified"`
+			FixtureID string `json:"fixtureId"`
+		} `json:"consumer"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if got.Consumer.Verified {
+		t.Fatalf("a row whose three reading rules were rewritten still reports itself verified "+
+			"against %q: %s", got.Consumer.FixtureID, rec.Body.String())
+	}
+
+	// And the boundary the flag governs: a run carrying that consumer is now
+	// refused, which is what the README and the honest-limits block say happens.
+	run := do(t, h, "POST", "/api/runs", map[string]any{
+		"reference": "RUN-0004", "title": "Monday", "filename": "orders.csv",
+		"runDate": "2026-03-02", "keyColumn": "id",
+		"source": "id\n9007199254740993\n9007199254740992\n",
+	})
+	if run.Code != http.StatusBadRequest {
+		t.Fatalf("a run carrying a consumer nothing stands behind was saved: %d %s",
+			run.Code, run.Body.String())
+	}
+	if !strings.Contains(run.Body.String(), "captured fixture") {
+		t.Fatalf("%s", run.Body.String())
+	}
+
+	// The other half: putting the rule back makes the row verified again and the
+	// same run saveable, so the test above is not passing on an API that refuses
+	// everything.
+	back := do(t, h, "PUT", "/api/consumers/bytes_exact", map[string]any{
+		"label": "Byte-exact text", "valueRegime": "text",
+		"identityRegime": "exact", "orderRegime": "bytes",
+		"fixtureId": "fixture_bytes_exact.json", "capturedBy": "two engines",
+		"basis": "the bytes as they stand",
+	})
+	if back.Code != http.StatusOK {
+		t.Fatalf("%d: %s", back.Code, back.Body.String())
+	}
+	if err := json.Unmarshal(back.Body.Bytes(), &got); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if !got.Consumer.Verified {
+		t.Fatalf("putting the reading rule back did not restore the capture: %s", back.Body.String())
+	}
+	saved := do(t, h, "POST", "/api/runs", map[string]any{
+		"reference": "RUN-0005", "title": "Monday", "filename": "orders.csv",
+		"runDate": "2026-03-02", "keyColumn": "id",
+		"source": "id\n9007199254740993\n9007199254740992\n",
+	})
+	if saved.Code != http.StatusCreated {
+		t.Fatalf("a run over the shipped corpus was refused: %d %s", saved.Code, saved.Body.String())
+	}
+}

@@ -203,8 +203,18 @@ class _ConsumerCard extends StatelessWidget {
               consumer.verified
                   ? 'Captured with ${consumer.capturedBy}, replayed on every '
                       'test run from ${consumer.fixtureId}.'
-                  : 'Nobody has run anything through this rule, so its findings '
-                      'are kept out of the headline.',
+                  : consumer.fixtureMismatch
+                      // A row naming a real golden file that no longer fits its
+                      // rule cannot be told "nobody has run anything through
+                      // this": the reader is looking at a fixture name and
+                      // needs to know why it does not count.
+                      ? 'This names ${consumer.fixtureId}, and that file was '
+                          'captured against a different reading rule from the '
+                          'one set here, so nothing stands behind this rule as '
+                          'it is now written and its findings are kept out of '
+                          'the headline.'
+                      : 'Nobody has run anything through this rule, so its '
+                          'findings are kept out of the headline.',
               style: TextStyle(
                   color: consumer.verified
                       ? palette.mutedText

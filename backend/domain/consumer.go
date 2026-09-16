@@ -164,12 +164,78 @@ type Consumer struct {
 	UpdatedAt time.Time
 }
 
-// Verified reports whether a golden fixture stands behind this consumer.
+// FixtureRegimes is the reading rule one shipped golden file was captured
+// against.
+type FixtureRegimes struct {
+	Value    ValueRegime
+	Identity IdentityRegime
+	Order    OrderRegime
+}
+
+// shippedFixtures is every golden file this build carries under
+// backend/domain/testdata, against the reading rule it was captured for.
+//
+// It is a hard-coded table rather than a directory listing because domain reads
+// no files. It is not an unchecked claim either: TestShippedFixturesMatchTheirFiles
+// reads every fixture on disk and fails if this table names one that is not
+// there, misses one that is, or disagrees with a regime the file itself records.
+//
+// The entries carry all three regimes even though a numeric fixture records only
+// its value regime and a collation fixture only its identity and order regimes.
+// The other two are not invented: they are the rest of the rule the capture
+// script ran, and TestEveryReferenceConsumerIsVerified in backend/store fails if
+// the shipped corpus and this table ever drift apart.
+var shippedFixtures = map[string]FixtureRegimes{
+	"fixture_bytes_exact.json": {ValueText, IdentityExact, OrderBytes},
+	"fixture_ascii_ci.json":    {ValueText, IdentityASCIIFold, OrderASCIIFold},
+	"fixture_int64.json":       {ValueInt64, IdentityValue, OrderValue},
+	"fixture_ieee754.json":     {ValueIEEE754, IdentityValue, OrderValue},
+	"fixture_sig15.json":       {ValueSig15, IdentityValue, OrderValue},
+	"fixture_numeric2.json":    {ValueFixed2, IdentityValue, OrderValue},
+}
+
+// ShippedFixtureIDs names every golden file this build can verify a consumer
+// against, so an interface can say what the word "verified" is available for
+// rather than leaving the field looking like free text.
+func ShippedFixtureIDs() []string {
+	out := make([]string, 0, len(shippedFixtures))
+	for id := range shippedFixtures {
+		out = append(out, id)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// Verified reports whether a golden fixture stands behind this consumer AS IT
+// IS NOW WRITTEN.
+//
+// It is not enough that the row names a fixture. The name has to be one of the
+// golden files this build actually replays on every test run, AND that file has
+// to have been captured against the three regimes the row holds right now.
+// Anything weaker would let an edit that rewrites the reading rule keep the
+// previous rule's capture note: the interface would go on saying a named golden
+// file and two named engines stand behind a rule nobody ever ran, which is the
+// one thing this app is not allowed to do.
 //
 // An unverified consumer is still run, and its findings are still shown, but
 // they are kept out of the headline rollup: a guess about how something reads a
 // file must not be counted alongside a regime somebody has actually captured.
-func (c Consumer) Verified() bool { return strings.TrimSpace(c.FixtureID) != "" }
+func (c Consumer) Verified() bool {
+	want, ok := shippedFixtures[strings.TrimSpace(c.FixtureID)]
+	if !ok {
+		return false
+	}
+	return want.Value == c.Value && want.Identity == c.Identity && want.Order == c.Order
+}
+
+// FixtureMismatch reports the case that is worse than carrying no fixture at
+// all: the row names a real golden file, and that file was captured against a
+// different reading rule. The interface says so in those words rather than
+// saying "nobody has run anything through this rule", because the reader is
+// looking at a fixture name and needs to know why it does not count.
+func (c Consumer) FixtureMismatch() bool {
+	return strings.TrimSpace(c.FixtureID) != "" && !c.Verified()
+}
 
 // Computable reports whether this build can run the consumer at all. A consumer
 // naming a regime with no engine behind it produces no findings and says so,

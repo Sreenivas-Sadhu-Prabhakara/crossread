@@ -98,6 +98,14 @@ believes a different order can serve a row twice and **cannot** skip one, and
 that is provable rather than lucky — the cursor is always a row of the page just
 served. Both claims are held by tests before either sentence is printed anywhere.
 
+A walk that runs out of the work one run is allowed is a third outcome, and it is
+reported as itself. The keys no page had served when it stopped are counted as
+**not reached**, never as skipped: the walk stopped, so nothing was established
+about the pages it never got to. Without that distinction the one-rule
+configuration would print "N keys are never served at all" in the same report as
+its own proof that it cannot skip one, which
+`TestSingleModeNeverReportsASkipAtScale` now makes impossible.
+
 Six consumers ship:
 
 | Consumer | What it is |
@@ -125,6 +133,18 @@ no consumer stands in for one and nothing anywhere says what such a product will
 do with your file. A consumer
 added with no golden file is labelled UNVERIFIED in the interface, its findings
 are shown but kept out of the headline, and a kept run carrying one is refused.
+
+A capture stands behind the reading rule it was captured against and behind
+nothing else. Naming a golden file is therefore not enough: the name has to be
+one of the files this build replays, and that file has to have been captured
+against the three regimes the consumer holds **right now**. Edit a consumer's
+value, identity or order rule and it goes back to UNVERIFIED on the spot,
+keeping the fixture name you typed but making no claim for it — because the
+alternative is an interface that goes on naming a golden file and two engines
+behind a rule nobody ever ran. `TestAnEditedReadingRuleLosesItsCapture` and
+`TestEditingAConsumersRuleDropsItsVerifiedFlag` hold that, and
+`TestShippedFixturesMatchTheirFiles` holds the table of what each golden file
+was captured against to the files themselves.
 
 ### Why not just run the query twice?
 

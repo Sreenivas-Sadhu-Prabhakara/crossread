@@ -339,3 +339,98 @@ func TestDiscordantPairsOnAnAgreeingOrder(t *testing.T) {
 		t.Fatalf("an order compared with itself gave %d of %d pairs discordant", got, total)
 	}
 }
+
+// TestAStoppedWalkReportsNoSkips is the invariant behind the whole distinction
+// between a skip and an unreached key.
+//
+// A walk that ran out of work has established nothing about the keys it never
+// got to. Before this test existed, WalkPages called every unserved key a skip
+// whether or not the walk had finished, so a cut-short walk in the
+// single-mismatch mode reported "N keys are never served at all" in the same
+// report as its own proof that that mode cannot skip one.
+func TestAStoppedWalkReportsNoSkips(t *testing.T) {
+	keys := []string{"apple", "Banana", "Cherry", "date", "Elder", "fig", "Grape"}
+	sortKeys := readingsOf(ValueText, keys)
+
+	for _, mode := range []PageMode{PageSingle, PageSplit} {
+		walk := WalkPages(PageConfig{Mode: mode, Size: 2}, OrderASCIIFold, OrderBytes,
+			sortKeys, sortKeys, 3)
+		if !walk.Ran {
+			t.Fatalf("%s: the walk did not run: %s", mode, walk.NotRunReason)
+		}
+		if !walk.Stopped {
+			t.Fatalf("%s: a walk given three units of work finished anyway", mode)
+		}
+		if walk.SkippedCount() != 0 {
+			t.Errorf("%s: a walk that was cut short called %d key(s) skipped: %v",
+				mode, walk.SkippedCount(), indexNames(keys, walk.Skipped))
+		}
+		if walk.UnreachedCount() == 0 {
+			t.Errorf("%s: a walk stopped after three units of work reached every key, so this "+
+				"test is not exercising the unreached path", mode)
+		}
+		// And the two lists together are still every key nobody served, so
+		// nothing was quietly dropped on the floor.
+		unserved := 0
+		for _, n := range walk.Served {
+			if n == 0 {
+				unserved++
+			}
+		}
+		if got := walk.SkippedCount() + walk.UnreachedCount(); got != unserved {
+			t.Errorf("%s: %d key(s) were never served but %d are accounted for", mode, unserved, got)
+		}
+	}
+}
+
+// TestSingleModeNeverReportsASkipAtScale is the reviewer's case, at the level a
+// reader actually sees: the whole report, over a file inside the app's own
+// documented cap, in the mode whose finding text says a key cannot be skipped.
+//
+// Five thousand keys whose byte order is the exact reverse of their numeric
+// order make the single-mismatch walk advance one key per page, so it runs out
+// of comparisons about two thirds of the way through. Every key it had not
+// reached used to come back as CR-PAGE-SKIP, in the same report as the sentence
+// "in this configuration a key can be served twice and cannot be skipped".
+func TestSingleModeNeverReportsASkipAtScale(t *testing.T) {
+	var b strings.Builder
+	b.WriteString("k\n")
+	n := 5000
+	for i := 0; i < n; i++ {
+		fmt.Fprintf(&b, "-%d\n", 1000+i)
+	}
+	rep := Evaluate(ReadRequest{
+		Filename: "bigrev.csv", KeyColumn: "k", Source: b.String(),
+		Page: PageConfig{Mode: PageSingle, Size: 100,
+			SortConsumer: "int64", CursorConsumer: "bytes_exact"},
+	}, NewConsumerSet(testConsumers()), NewRuleSet(testRules()), ReadSettingsFrom(nil))
+
+	if hasCode(rep, RulePageSkip) {
+		f := findingFor(t, rep, RulePageSkip)
+		t.Fatalf("the single-mismatch mode reported a skip it says is impossible: %s", f.Detail)
+	}
+	// The other half: this file really does reach the cut-off and really does
+	// duplicate, so the test above is not passing on a walk that did nothing.
+	if !hasCode(rep, RulePageNoProgress) {
+		t.Fatalf("the walk finished inside the budget, so this test no longer reaches the "+
+			"path it is about: %v", codesOf(rep))
+	}
+	if !hasCode(rep, RulePageDuplicate) {
+		t.Fatalf("the walk served nothing twice, so the mode's own finding is not exercised: %v",
+			codesOf(rep))
+	}
+	stopped := findingFor(t, rep, RulePageNoProgress)
+	for _, want := range []string{"floor and not a total", "not skips"} {
+		if !strings.Contains(stopped.Detail, want) {
+			t.Errorf("the no-progress finding does not say %q: %s", want, stopped.Detail)
+		}
+	}
+	dup := findingFor(t, rep, RulePageDuplicate)
+	if !strings.Contains(dup.Detail, "cannot be skipped") {
+		t.Errorf("the single-mismatch duplicate finding lost its claim: %s", dup.Detail)
+	}
+	// And the report as a whole never says anything was never served.
+	if strings.Contains(rep.Text(TextOptions{Verbose: true}), "never served at all") {
+		t.Error("the report says keys are never served at all under a mode that cannot skip one")
+	}
+}

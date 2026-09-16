@@ -207,7 +207,7 @@ ON CONFLICT (profile_id, code) DO UPDATE
 
 INSERT INTO divergence_rule (profile_id, code, title, tier, meaning, leaves_open, source)
 VALUES (1, 'CR-PAGE-NO-PROGRESS', 'The page walk did not finish inside the work one run is allowed.', 1,
-        'A walk whose cursor comparison disagrees with its ordering is not guaranteed to move forward, so the walk is given a fixed amount of work and stops when it runs out. This is reported as its own outcome. A walk that was cut short is never reported as a walk that found nothing.',
+        'A walk whose cursor comparison disagrees with its ordering is not guaranteed to move forward, so the walk is given a fixed amount of work and stops when it runs out. This is reported as its own outcome. A walk that was cut short is never reported as a walk that found nothing. The keys no page had served when it stopped are counted here as not reached, and never as skipped: the walk stopped, so nothing was established about the pages it never got to.',
         'What the walk would have found had it been allowed to run on. The counts beside this finding are a floor and not a total.', 'seed')
 ON CONFLICT (profile_id, code) DO UPDATE
    SET title       = EXCLUDED.title,
@@ -306,7 +306,7 @@ ON CONFLICT (profile_id, code) DO UPDATE
 
 INSERT INTO divergence_rule (profile_id, code, title, tier, meaning, leaves_open, source)
 VALUES (1, 'CR-CONSUMER-UNVERIFIED', 'A consumer in use carries no captured fixture, so its findings are kept out of the headline.', 4,
-        'A consumer is verified when a golden file beside it records what a second, independent engine made of the same cases, and the test suite replays that file on every run. Without one, the rule is a description nobody has run anything through. Its findings are still shown and still labelled; they are not counted in the headline.',
+        'A consumer is verified when a golden file beside it records what a second, independent engine made of the same cases, and the test suite replays that file on every run. A capture stands behind the reading rule it was captured against and behind nothing else, so a consumer that names a file this build does not ship, or whose value, identity or order rule has been changed away from the one that file was captured against, is unverified too. Without a capture the rule is a description nobody has run anything through. Its findings are still shown and still labelled; they are not counted in the headline.',
         'Whether the rule is right. An unverified rule is not a wrong rule — it is one with nothing behind it, and this app will not let it stand beside one that has.', 'seed')
 ON CONFLICT (profile_id, code) DO UPDATE
    SET title       = EXCLUDED.title,

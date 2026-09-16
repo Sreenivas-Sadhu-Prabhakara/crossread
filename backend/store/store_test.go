@@ -1020,3 +1020,87 @@ func TestMigrate_TwoConnectionsAgainstOneFreshFileApplyItOnce(t *testing.T) {
 		t.Fatalf("%d migrations were applied in all, want %d", ran, migrationFileCount(t))
 	}
 }
+
+// TestEveryReferenceConsumerIsVerified is the other half of the shippedFixtures
+// table in backend/domain: the domain test checks the table against the golden
+// files on disk, and this one checks it against the corpus the app actually
+// ships.
+//
+// If the reference seed and the table ever disagree about a consumer's reading
+// rule, every shipped consumer stops being verified and every finding in the app
+// falls out of the headline. That failure would otherwise be silent -- the app
+// would keep running and just quietly claim less -- so it is caught here.
+func TestEveryReferenceConsumerIsVerified(t *testing.T) {
+	st := seeded(t)
+	consumers, err := st.ListConsumers(context.Background(), profileOne, true)
+	if err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	if len(consumers) == 0 {
+		t.Fatal("the reference seed shipped no consumers at all")
+	}
+	for _, c := range consumers {
+		if !c.Verified() {
+			t.Errorf("the shipped consumer %q (%s/%s/%s) names the fixture %q and is not verified "+
+				"against it, so nothing it finds can reach the headline",
+				c.Code, c.Value, c.Identity, c.Order, c.FixtureID)
+		}
+	}
+}
+
+// TestAnEditThatRewritesTheRuleLosesTheCapture is the reviewer's edit, all the
+// way through the store: the row is saved, it keeps the fixture name the user
+// sent, and it stops reporting itself as verified, because the named golden file
+// was captured against a different reading rule.
+func TestAnEditThatRewritesTheRuleLosesTheCapture(t *testing.T) {
+	st := seeded(t)
+	ctx := context.Background()
+
+	before, err := st.GetConsumer(ctx, profileOne, "bytes_exact")
+	if err != nil {
+		t.Fatalf("get: %v", err)
+	}
+	if !before.Verified() {
+		t.Fatalf("the shipped row is not verified, so this test starts from the wrong place")
+	}
+
+	after, err := st.UpdateConsumer(ctx, profileOne, "bytes_exact", domain.ConsumerUpdate{
+		Label: "Byte-exact text", Value: domain.ValueIEEE754,
+		Identity: domain.IdentityValue, Order: domain.OrderValue,
+		FixtureID: before.FixtureID, CapturedBy: before.CapturedBy,
+		Basis: "totally different rule now",
+	})
+	if err != nil {
+		t.Fatalf("update: %v", err)
+	}
+	if after.Verified() {
+		t.Fatalf("a row rewritten to %s/%s/%s still claims %q stands behind it",
+			after.Value, after.Identity, after.Order, after.FixtureID)
+	}
+	if !after.FixtureMismatch() {
+		t.Error("the row does not report that the fixture it names no longer fits its rule")
+	}
+
+	// And it survives the round trip: this is a property of the row, not of the
+	// value UpdateConsumer happened to return.
+	reread, err := st.GetConsumer(ctx, profileOne, "bytes_exact")
+	if err != nil {
+		t.Fatalf("re-get: %v", err)
+	}
+	if reread.Verified() {
+		t.Error("the row read back out of the database is verified again")
+	}
+
+	// Putting the rule back restores the capture, because the capture stands
+	// behind that rule and always did.
+	restored, err := st.UpdateConsumer(ctx, profileOne, "bytes_exact", domain.ConsumerUpdate{
+		Label: before.Label, Value: before.Value, Identity: before.Identity, Order: before.Order,
+		FixtureID: before.FixtureID, CapturedBy: before.CapturedBy, Basis: before.Basis,
+	})
+	if err != nil {
+		t.Fatalf("restore: %v", err)
+	}
+	if !restored.Verified() {
+		t.Error("putting the reading rule back did not restore the capture that stands behind it")
+	}
+}

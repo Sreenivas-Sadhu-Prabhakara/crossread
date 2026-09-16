@@ -25,6 +25,7 @@ class PageWalk {
     this.pages = 0,
     this.skipped = const [],
     this.duplicated = const [],
+    this.unreached = const [],
     this.stopped = false,
     this.stoppedReason = '',
   });
@@ -33,8 +34,21 @@ class PageWalk {
   final String notRunReason;
   final int pages;
   final List<int> served;
+  /// The keys no page served, by a walk that FINISHED.
+  ///
+  /// A key no page had served when the walk was cut short has not been shown
+  /// to be a skip: the walk stopped, so nothing was established about the pages
+  /// it never got to. Those go to [unreached] instead, and a walk that stopped
+  /// therefore reports no skips at all.
   final List<int> skipped;
   final List<int> duplicated;
+
+  /// The keys no page had served at the moment the walk was stopped. Only ever
+  /// non-empty when [stopped] is true, and reported under the no-progress
+  /// finding, which already says its counts are a floor. A duplicate is not
+  /// treated this way: a key served on two pages was observed being served
+  /// twice, and stopping early cannot un-observe it.
+  final List<int> unreached;
 
   /// True when the walk hit its budget without finishing, which is its own
   /// outcome and is never reported as "nothing found".
@@ -147,18 +161,23 @@ PageWalk walkPages(
     }
   }
 
+  // A key nobody served is a SKIP only if the walk got to the end. If the walk
+  // was stopped, the same key is UNREACHED: the walk would have carried on, and
+  // what it would have served is not known.
   final skipped = <int>[];
   final duplicated = <int>[];
+  final unreached = <int>[];
   for (final idx in aOrder) {
     if (served[idx] == 0) {
-      skipped.add(idx);
+      (stopped ? unreached : skipped).add(idx);
     } else if (served[idx] > 1) {
       duplicated.add(idx);
     }
   }
   return PageWalk(
     ran: true, served: served, pages: pages, skipped: skipped,
-    duplicated: duplicated, stopped: stopped, stoppedReason: stoppedReason,
+    duplicated: duplicated, unreached: unreached, stopped: stopped,
+    stoppedReason: stoppedReason,
   );
 }
 

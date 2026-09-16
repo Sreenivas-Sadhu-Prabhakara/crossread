@@ -186,3 +186,142 @@ func TestASCIIFoldStopsAtASCII(t *testing.T) {
 		t.Error("this rule folds case, not spelling")
 	}
 }
+
+// TestShippedFixturesMatchTheirFiles is what keeps the shippedFixtures table in
+// consumer.go from being a claim nobody checked.
+//
+// domain reads no files, so the table of "which golden file was captured
+// against which reading rule" has to be written out in Go. This test reads every
+// golden file on disk and fails if the table names one that is not there, misses
+// one that is, or disagrees with a regime the file itself records. A fixture
+// records only the regimes it captured -- a numeric fixture its value regime, a
+// collation fixture its identity and order regimes -- so only those are compared
+// here; the rest of each entry is held by TestEveryReferenceConsumerIsVerified in
+// backend/store, which checks it against the corpus the app actually ships.
+func TestShippedFixturesMatchTheirFiles(t *testing.T) {
+	onDisk := map[string]bool{}
+	for _, path := range fixturePaths(t) {
+		name := filepath.Base(path)
+		onDisk[name] = true
+
+		want, ok := shippedFixtures[name]
+		if !ok {
+			t.Errorf("testdata carries %s and consumer.go's shippedFixtures does not name it, "+
+				"so no consumer can ever be verified against it", name)
+			continue
+		}
+		var f struct {
+			ValueRegime    string `json:"valueRegime"`
+			IdentityRegime string `json:"identityRegime"`
+			OrderRegime    string `json:"orderRegime"`
+		}
+		readFixture(t, path, &f)
+		recorded := 0
+		if f.ValueRegime != "" {
+			recorded++
+			if ValueRegime(f.ValueRegime) != want.Value {
+				t.Errorf("%s records valueRegime %q and the table says %q",
+					name, f.ValueRegime, want.Value)
+			}
+		}
+		if f.IdentityRegime != "" {
+			recorded++
+			if IdentityRegime(f.IdentityRegime) != want.Identity {
+				t.Errorf("%s records identityRegime %q and the table says %q",
+					name, f.IdentityRegime, want.Identity)
+			}
+		}
+		if f.OrderRegime != "" {
+			recorded++
+			if OrderRegime(f.OrderRegime) != want.Order {
+				t.Errorf("%s records orderRegime %q and the table says %q",
+					name, f.OrderRegime, want.Order)
+			}
+		}
+		if recorded == 0 {
+			t.Errorf("%s records no regime at all, so nothing in it can be checked against the table", name)
+		}
+	}
+	for name := range shippedFixtures {
+		if !onDisk[name] {
+			t.Errorf("consumer.go's shippedFixtures names %s and there is no such file under "+
+				"testdata, so a consumer could be called verified against a file that does not exist", name)
+		}
+	}
+	if len(shippedFixtures) == 0 {
+		t.Fatal("no fixture is registered at all, so Verified() can never be true")
+	}
+}
+
+// TestAnEditedReadingRuleLosesItsCapture is the honesty rule at the point where
+// it used to break: a capture stands behind the rule it was captured against and
+// behind nothing else.
+//
+// Before this, Verified() was "the fixture_id field is not empty", which is a
+// free-text field the user controls. A user could change all three regimes and
+// keep the previous rule's fixture name and capture note, and the interface went
+// on printing "Captured with <engines>, replayed on every test run from
+// <file>" over a rule nobody ever ran.
+func TestAnEditedReadingRuleLosesItsCapture(t *testing.T) {
+	base := Consumer{ID: 1, Code: "bytes_exact", Label: "Byte-exact text",
+		Value: ValueText, Identity: IdentityExact, Order: OrderBytes,
+		FixtureID: "fixture_bytes_exact.json", CapturedBy: "two engines",
+		Basis: "the bytes as they stand", Active: true, Source: SourceSeed}
+	if !base.Verified() {
+		t.Fatal("the shipped row is not verified, so this test starts from the wrong place")
+	}
+	if base.FixtureMismatch() {
+		t.Fatal("the shipped row reports a fixture mismatch")
+	}
+
+	for _, tc := range []struct {
+		name string
+		edit func(*Consumer)
+	}{
+		{"the value regime changes", func(c *Consumer) { c.Value = ValueIEEE754 }},
+		{"the identity regime changes", func(c *Consumer) { c.Identity = IdentityValue }},
+		{"the order regime changes", func(c *Consumer) { c.Order = OrderValue }},
+		{"the reviewer's edit: all three at once", func(c *Consumer) {
+			c.Value, c.Identity, c.Order = ValueIEEE754, IdentityValue, OrderValue
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := base
+			tc.edit(&c)
+			if c.Verified() {
+				t.Errorf("a row reading %s/%s/%s still claims %s stands behind it",
+					c.Value, c.Identity, c.Order, c.FixtureID)
+			}
+			if !c.FixtureMismatch() {
+				t.Error("the row does not report that the fixture it names no longer fits")
+			}
+		})
+	}
+
+	// A fixture name nobody ships is not a capture either, however plausible it
+	// looks: the name is free text and the user types it.
+	invented := base
+	invented.FixtureID = "fixture_bytes_exact_v2.json"
+	if invented.Verified() {
+		t.Error("a fixture name this build does not ship counted as a capture")
+	}
+	if !invented.FixtureMismatch() {
+		t.Error("an invented fixture name is not reported as a mismatch")
+	}
+
+	// An empty name is the plain unverified case and is NOT a mismatch: nothing
+	// is being claimed, so there is nothing to contradict.
+	empty := base
+	empty.FixtureID = ""
+	if empty.Verified() || empty.FixtureMismatch() {
+		t.Error("an empty fixture name is being reported as a mismatch rather than as no claim")
+	}
+
+	// And the edit that is allowed: everything a capture does not stand behind
+	// can change and the capture survives.
+	relabelled := base
+	relabelled.Label, relabelled.Basis, relabelled.Source = "my name for it", "my words", SourceUser
+	if !relabelled.Verified() {
+		t.Error("renaming a consumer threw away a capture that still stands behind its rule")
+	}
+}

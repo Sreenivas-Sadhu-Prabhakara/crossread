@@ -303,4 +303,97 @@ void main() {
     ).validate();
     expect(errors['reference'], isNotNull);
   });
+
+  // The other parity gate on the corpus, and the one that decides whether a
+  // consumer counts as captured at all.
+  //
+  // The browser demonstration evaluates in Dart, so it needs its own copy of
+  // "which golden file was captured against which reading rule". A copy that
+  // has drifted would have the demo calling a consumer verified where the
+  // product does not, or the other way round. This reads the Go table out of
+  // backend/domain/consumer.go, resolves the regime constants against their own
+  // declarations in the same file, and holds the Dart map to the result.
+  test('backend/domain and the Dart corpus agree on what each fixture captured',
+      () {
+    final src = File('../backend/domain/consumer.go').readAsStringSync();
+
+    // The regime constants, read from their declarations rather than assumed.
+    final constants = <String, String>{};
+    for (final m in RegExp(
+            r'^\s*(Value[A-Za-z0-9]+|Identity[A-Za-z0-9]+|Order[A-Za-z0-9]+)\s+'
+            r'(?:ValueRegime|IdentityRegime|OrderRegime)\s*=\s*"([^"]+)"',
+            multiLine: true)
+        .allMatches(src)) {
+      constants[m.group(1)!] = m.group(2)!;
+    }
+    expect(constants, isNotEmpty,
+        reason: 'no regime constant could be read out of consumer.go');
+
+    final block = RegExp(r'var shippedFixtures = map\[string\]FixtureRegimes\{(.*?)\n\}',
+            dotAll: true)
+        .firstMatch(src);
+    expect(block, isNotNull,
+        reason: 'no shippedFixtures table could be read out of consumer.go');
+
+    final fromGo = <String, FixtureRegimes>{};
+    for (final m in RegExp(r'"([^"]+)":\s*\{\s*([A-Za-z0-9]+),\s*([A-Za-z0-9]+),\s*([A-Za-z0-9]+)\s*\}')
+        .allMatches(block!.group(1)!)) {
+      for (var g = 2; g <= 4; g++) {
+        expect(constants[m.group(g)!], isNotNull,
+            reason: '${m.group(g)} is not a regime constant in consumer.go');
+      }
+      fromGo[m.group(1)!] = FixtureRegimes(constants[m.group(2)!]!,
+          constants[m.group(3)!]!, constants[m.group(4)!]!);
+    }
+    expect(fromGo, isNotEmpty,
+        reason: 'no fixture could be read out of the shippedFixtures table');
+
+    expect(shippedFixtures.keys.toList()..sort(), fromGo.keys.toList()..sort());
+    for (final entry in fromGo.entries) {
+      final mine = shippedFixtures[entry.key]!;
+      expect(mine.value, entry.value.value, reason: '${entry.key} value regime');
+      expect(mine.identity, entry.value.identity,
+          reason: '${entry.key} identity regime');
+      expect(mine.order, entry.value.order, reason: '${entry.key} order regime');
+    }
+
+    // And the corpus the demonstration actually ships is verified against it,
+    // so the demo does not start with every consumer out of the headline.
+    for (final c in referenceConsumers) {
+      expect(c.verified, isTrue,
+          reason: '${c.code} ships unverified in the browser demonstration');
+      expect(c.fixtureMismatch, isFalse, reason: '${c.code} fixture mismatch');
+    }
+  });
+
+  // The reviewer's edit, in the demonstration: a user rewrites all three
+  // reading rules and keeps the fixture name and capture note the shipped row
+  // came with. The row used to go on reporting itself verified, so the
+  // consumers screen went on printing "Captured with <engines>, replayed on
+  // every test run from <file>" over a rule nobody ever ran.
+  test('a consumer whose reading rule was rewritten loses its capture', () {
+    final shipped =
+        referenceConsumers.firstWhere((Consumer c) => c.code == 'bytes_exact');
+    expect(shipped.verified, isTrue);
+
+    final edited = shipped.copyWith(
+      valueRegime: ValueRegime.ieee754,
+      identityRegime: IdentityRegime.value,
+      orderRegime: OrderRegime.value,
+      basis: 'totally different rule now',
+    );
+    expect(edited.fixtureId, shipped.fixtureId,
+        reason: 'the edit is meant to keep the fixture name, as the user sent it');
+    expect(edited.verified, isFalse,
+        reason: 'a rewritten reading rule still claims a capture stands behind it');
+    expect(edited.fixtureMismatch, isTrue);
+
+    // A fixture name this build does not ship is not a capture either.
+    expect(shipped.copyWith(fixtureId: 'fixture_bytes_exact_v2.json').verified,
+        isFalse);
+    // An empty name is the plain unverified case, not a mismatch.
+    expect(shipped.copyWith(fixtureId: '').fixtureMismatch, isFalse);
+    // And the edit that is allowed leaves the capture standing.
+    expect(shipped.copyWith(label: 'my name for it').verified, isTrue);
+  });
 }

@@ -436,7 +436,7 @@ func (s *Server) handleCreateRun(w http.ResponseWriter, r *http.Request) {
 		return
 	case report.ExcludedFromRollup() > 0:
 		writeError(w, http.StatusBadRequest, "source",
-			"this report carries findings from a consumer with no captured fixture; retire it or capture one, because a saved run must not record a guess beside a capture")
+			"this report carries findings from a consumer with no captured fixture standing behind the reading rule it now holds; retire it, put the rule back, or capture a fixture for it, because a saved run must not record a guess beside a capture")
 		return
 	}
 
