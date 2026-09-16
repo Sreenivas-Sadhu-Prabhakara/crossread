@@ -1,0 +1,153 @@
+{
+  "consumer": "ieee754",
+  "valueRegime": "ieee754",
+  "rule": "read the cell as an IEEE-754 binary64 number and write it back with the fewest digits that read back as the same value",
+  "capturedBy": [
+    "go1.26.0 (this build)",
+    "python3 3.14.7"
+  ],
+  "capturedHow": "scripts/capture_fixtures.sh ran both engines over backend/domain/testdata/cases.json and wrote down only what they agreed on; `out` is this build's spelling and `cross` is python3's spelling of the same number",
+  "notCapturedFrom": "no spreadsheet, hosted warehouse or database server was run: none is on the machine this was captured on, and a reading nobody ran is not recorded here under anybody's name",
+  "cases": [
+    {
+      "in": "0.1",
+      "out": "0.1",
+      "ok": true,
+      "cross": "0.1",
+      "reason": ""
+    },
+    {
+      "in": "0.2",
+      "out": "0.2",
+      "ok": true,
+      "cross": "0.2",
+      "reason": ""
+    },
+    {
+      "in": "1.10",
+      "out": "1.1",
+      "ok": true,
+      "cross": "1.1",
+      "reason": ""
+    },
+    {
+      "in": "42",
+      "out": "42",
+      "ok": true,
+      "cross": "42.0",
+      "reason": ""
+    },
+    {
+      "in": "9007199254740993",
+      "out": "9.007199254740992e+15",
+      "ok": true,
+      "cross": "9007199254740992.0",
+      "reason": ""
+    },
+    {
+      "in": "9007199254740992",
+      "out": "9.007199254740992e+15",
+      "ok": true,
+      "cross": "9007199254740992.0",
+      "reason": ""
+    },
+    {
+      "in": "1000000000000000001",
+      "out": "1e+18",
+      "ok": true,
+      "cross": "1e+18",
+      "reason": ""
+    },
+    {
+      "in": "1000000000000000002",
+      "out": "1e+18",
+      "ok": true,
+      "cross": "1e+18",
+      "reason": ""
+    },
+    {
+      "in": "1234567890123456",
+      "out": "1.234567890123456e+15",
+      "ok": true,
+      "cross": "1234567890123456.0",
+      "reason": ""
+    },
+    {
+      "in": "0.30000000000000004",
+      "out": "0.30000000000000004",
+      "ok": true,
+      "cross": "0.30000000000000004",
+      "reason": ""
+    },
+    {
+      "in": "1e308",
+      "out": "1e+308",
+      "ok": true,
+      "cross": "1e+308",
+      "reason": ""
+    },
+    {
+      "in": "1e400",
+      "out": "",
+      "ok": false,
+      "cross": "",
+      "reason": "outside the range of a 64-bit floating-point number"
+    },
+    {
+      "in": "-0",
+      "out": "-0",
+      "ok": true,
+      "cross": "-0.0",
+      "reason": ""
+    },
+    {
+      "in": "2.675",
+      "out": "2.675",
+      "ok": true,
+      "cross": "2.675",
+      "reason": ""
+    },
+    {
+      "in": "",
+      "out": "",
+      "ok": false,
+      "cross": "",
+      "reason": "the cell is empty, and a number column has nothing to put in it"
+    },
+    {
+      "in": "abc",
+      "out": "",
+      "ok": false,
+      "cross": "",
+      "reason": "not a decimal numeral"
+    },
+    {
+      "in": "Inf",
+      "out": "",
+      "ok": false,
+      "cross": "",
+      "reason": "not a decimal numeral"
+    },
+    {
+      "in": "NaN",
+      "out": "",
+      "ok": false,
+      "cross": "",
+      "reason": "not a decimal numeral"
+    },
+    {
+      "in": "0x1p3",
+      "out": "",
+      "ok": false,
+      "cross": "",
+      "reason": "not a decimal numeral"
+    },
+    {
+      "in": "12,5",
+      "out": "",
+      "ok": false,
+      "cross": "",
+      "reason": "not a decimal numeral"
+    }
+  ]
+}

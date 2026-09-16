@@ -1,0 +1,139 @@
+{
+  "consumer": "int64",
+  "valueRegime": "int64",
+  "rule": "read the cell as a signed 64-bit whole number, and read nothing at all from a cell that is not one or does not fit",
+  "capturedBy": [
+    "go1.26.0 (this build)",
+    "python3 3.14.7"
+  ],
+  "capturedHow": "scripts/capture_fixtures.sh ran both engines over backend/domain/testdata/cases.json and wrote down only what they agreed on; `out` is this build's spelling and `cross` is python3's spelling of the same number",
+  "notCapturedFrom": "no spreadsheet, hosted warehouse or database server was run: none is on the machine this was captured on, and a reading nobody ran is not recorded here under anybody's name",
+  "cases": [
+    {
+      "in": "42",
+      "out": "42",
+      "ok": true,
+      "cross": "42",
+      "reason": ""
+    },
+    {
+      "in": "007",
+      "out": "7",
+      "ok": true,
+      "cross": "7",
+      "reason": ""
+    },
+    {
+      "in": "+7",
+      "out": "7",
+      "ok": true,
+      "cross": "7",
+      "reason": ""
+    },
+    {
+      "in": "-0",
+      "out": "0",
+      "ok": true,
+      "cross": "0",
+      "reason": ""
+    },
+    {
+      "in": "-42",
+      "out": "-42",
+      "ok": true,
+      "cross": "-42",
+      "reason": ""
+    },
+    {
+      "in": "9223372036854775807",
+      "out": "9223372036854775807",
+      "ok": true,
+      "cross": "9223372036854775807",
+      "reason": ""
+    },
+    {
+      "in": "9223372036854775808",
+      "out": "",
+      "ok": false,
+      "cross": "",
+      "reason": "outside the range of a 64-bit whole number"
+    },
+    {
+      "in": "-9223372036854775808",
+      "out": "-9223372036854775808",
+      "ok": true,
+      "cross": "-9223372036854775808",
+      "reason": ""
+    },
+    {
+      "in": "9007199254740993",
+      "out": "9007199254740993",
+      "ok": true,
+      "cross": "9007199254740993",
+      "reason": ""
+    },
+    {
+      "in": "1000000000000000001",
+      "out": "1000000000000000001",
+      "ok": true,
+      "cross": "1000000000000000001",
+      "reason": ""
+    },
+    {
+      "in": "1.0",
+      "out": "",
+      "ok": false,
+      "cross": "",
+      "reason": "not a whole number"
+    },
+    {
+      "in": "1e3",
+      "out": "",
+      "ok": false,
+      "cross": "",
+      "reason": "not a whole number"
+    },
+    {
+      "in": "  42  ",
+      "out": "42",
+      "ok": true,
+      "cross": "42",
+      "reason": ""
+    },
+    {
+      "in": "",
+      "out": "",
+      "ok": false,
+      "cross": "",
+      "reason": "the cell is empty, and a whole-number column has nothing to put in it"
+    },
+    {
+      "in": "abc",
+      "out": "",
+      "ok": false,
+      "cross": "",
+      "reason": "not a whole number"
+    },
+    {
+      "in": "1_000",
+      "out": "",
+      "ok": false,
+      "cross": "",
+      "reason": "not a whole number"
+    },
+    {
+      "in": "12,5",
+      "out": "",
+      "ok": false,
+      "cross": "",
+      "reason": "not a whole number"
+    },
+    {
+      "in": "0",
+      "out": "0",
+      "ok": true,
+      "cross": "0",
+      "reason": ""
+    }
+  ]
+}

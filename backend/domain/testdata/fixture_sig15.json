@@ -1,0 +1,111 @@
+{
+  "consumer": "sig15",
+  "valueRegime": "sig15",
+  "rule": "read the cell as an IEEE-754 binary64 number and write it back to fifteen significant decimal digits",
+  "capturedBy": [
+    "go1.26.0 (this build)",
+    "python3 3.14.7"
+  ],
+  "capturedHow": "scripts/capture_fixtures.sh ran both engines over backend/domain/testdata/cases.json and wrote down only what they agreed on; `out` is this build's spelling and `cross` is python3's spelling of the same number",
+  "notCapturedFrom": "no spreadsheet, hosted warehouse or database server was run: none is on the machine this was captured on, and a reading nobody ran is not recorded here under anybody's name",
+  "cases": [
+    {
+      "in": "0.1",
+      "out": "0.1",
+      "ok": true,
+      "cross": "0.1",
+      "reason": ""
+    },
+    {
+      "in": "1.10",
+      "out": "1.1",
+      "ok": true,
+      "cross": "1.1",
+      "reason": ""
+    },
+    {
+      "in": "42",
+      "out": "42",
+      "ok": true,
+      "cross": "42",
+      "reason": ""
+    },
+    {
+      "in": "1234567890123456",
+      "out": "1.23456789012346e+15",
+      "ok": true,
+      "cross": "1.23456789012346e+15",
+      "reason": ""
+    },
+    {
+      "in": "1234567890123457",
+      "out": "1.23456789012346e+15",
+      "ok": true,
+      "cross": "1.23456789012346e+15",
+      "reason": ""
+    },
+    {
+      "in": "9007199254740993",
+      "out": "9.00719925474099e+15",
+      "ok": true,
+      "cross": "9.00719925474099e+15",
+      "reason": ""
+    },
+    {
+      "in": "123456789012345678",
+      "out": "1.23456789012346e+17",
+      "ok": true,
+      "cross": "1.23456789012346e+17",
+      "reason": ""
+    },
+    {
+      "in": "0.333333333333333314",
+      "out": "0.333333333333333",
+      "ok": true,
+      "cross": "0.333333333333333",
+      "reason": ""
+    },
+    {
+      "in": "1e308",
+      "out": "1e+308",
+      "ok": true,
+      "cross": "1e+308",
+      "reason": ""
+    },
+    {
+      "in": "1e400",
+      "out": "",
+      "ok": false,
+      "cross": "",
+      "reason": "outside the range of a 64-bit floating-point number"
+    },
+    {
+      "in": "2.675",
+      "out": "2.675",
+      "ok": true,
+      "cross": "2.675",
+      "reason": ""
+    },
+    {
+      "in": "",
+      "out": "",
+      "ok": false,
+      "cross": "",
+      "reason": "the cell is empty, and a number column has nothing to put in it"
+    },
+    {
+      "in": "abc",
+      "out": "",
+      "ok": false,
+      "cross": "",
+      "reason": "not a decimal numeral"
+    },
+    {
+      "in": "12,5",
+      "out": "",
+      "ok": false,
+      "cross": "",
+      "reason": "not a decimal numeral"
+    }
+  ]
+}

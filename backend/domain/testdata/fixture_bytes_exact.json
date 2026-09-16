@@ -1,0 +1,90 @@
+{
+  "consumer": "bytes_exact",
+  "identityRegime": "exact",
+  "orderRegime": "bytes",
+  "rule": "two cells are one key when their bytes are identical, and the order is the order of those bytes",
+  "capturedBy": [
+    "go1.26.0 (this build)",
+    "sqlite3 3.51.0"
+  ],
+  "capturedHow": "scripts/capture_fixtures.sh asked sqlite3 to compare every pair and to ORDER BY the key list under the collation, and wrote down only what it and this build agreed on",
+  "notCapturedFrom": "no spreadsheet, hosted warehouse or ICU collation was run: none is on the machine this was captured on",
+  "equalities": [
+    {
+      "a": "A",
+      "b": "a",
+      "same": false
+    },
+    {
+      "a": "ABC",
+      "b": "abc",
+      "same": false
+    },
+    {
+      "a": "STRASSE",
+      "b": "strasse",
+      "same": false
+    },
+    {
+      "a": "Ab",
+      "b": "aB",
+      "same": false
+    },
+    {
+      "a": "Ä",
+      "b": "ä",
+      "same": false
+    },
+    {
+      "a": "ß",
+      "b": "ss",
+      "same": false
+    },
+    {
+      "a": "İ",
+      "b": "i",
+      "same": false
+    },
+    {
+      "a": "a",
+      "b": "a ",
+      "same": false
+    },
+    {
+      "a": " a",
+      "b": "a",
+      "same": false
+    },
+    {
+      "a": "a",
+      "b": "b",
+      "same": false
+    },
+    {
+      "a": "1",
+      "b": "01",
+      "same": false
+    },
+    {
+      "a": "",
+      "b": "",
+      "same": true
+    }
+  ],
+  "order": [
+    "10",
+    "9",
+    "Apple",
+    "Banana",
+    "Cherry",
+    "ELDER",
+    "Elder",
+    "Z",
+    "a",
+    "apple",
+    "banana",
+    "date",
+    "Äpfel",
+    "äpfel"
+  ]
+}

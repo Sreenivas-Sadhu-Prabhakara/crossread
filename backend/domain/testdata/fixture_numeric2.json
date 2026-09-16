@@ -1,0 +1,125 @@
+{
+  "consumer": "numeric2",
+  "valueRegime": "fixed_2dp",
+  "rule": "read the cell as an exact decimal, round it to two places with ties going away from zero, and read nothing at all from a value needing more than sixteen digits to the left of the point",
+  "capturedBy": [
+    "go1.26.0 (this build)",
+    "python3 3.14.7"
+  ],
+  "capturedHow": "scripts/capture_fixtures.sh ran both engines over backend/domain/testdata/cases.json and wrote down only what they agreed on; `out` is this build's spelling and `cross` is python3's spelling of the same number",
+  "notCapturedFrom": "no spreadsheet, hosted warehouse or database server was run: none is on the machine this was captured on, and a reading nobody ran is not recorded here under anybody's name",
+  "cases": [
+    {
+      "in": "1.005",
+      "out": "1.01",
+      "ok": true,
+      "cross": "1.01",
+      "reason": ""
+    },
+    {
+      "in": "1.004",
+      "out": "1.00",
+      "ok": true,
+      "cross": "1.00",
+      "reason": ""
+    },
+    {
+      "in": "-1.005",
+      "out": "-1.01",
+      "ok": true,
+      "cross": "-1.01",
+      "reason": ""
+    },
+    {
+      "in": "2.675",
+      "out": "2.68",
+      "ok": true,
+      "cross": "2.68",
+      "reason": ""
+    },
+    {
+      "in": "10",
+      "out": "10.00",
+      "ok": true,
+      "cross": "10.00",
+      "reason": ""
+    },
+    {
+      "in": "10.00",
+      "out": "10.00",
+      "ok": true,
+      "cross": "10.00",
+      "reason": ""
+    },
+    {
+      "in": "0.005",
+      "out": "0.01",
+      "ok": true,
+      "cross": "0.01",
+      "reason": ""
+    },
+    {
+      "in": "0.004",
+      "out": "0.00",
+      "ok": true,
+      "cross": "0.00",
+      "reason": ""
+    },
+    {
+      "in": "1e3",
+      "out": "1000.00",
+      "ok": true,
+      "cross": "1000.00",
+      "reason": ""
+    },
+    {
+      "in": "12345678901234567",
+      "out": "",
+      "ok": false,
+      "cross": "",
+      "reason": "more than 16 digits to the left of the point, which does not fit"
+    },
+    {
+      "in": "1234567890123456",
+      "out": "1234567890123456.00",
+      "ok": true,
+      "cross": "1234567890123456.00",
+      "reason": ""
+    },
+    {
+      "in": "9.999",
+      "out": "10.00",
+      "ok": true,
+      "cross": "10.00",
+      "reason": ""
+    },
+    {
+      "in": "-0.001",
+      "out": "0.00",
+      "ok": true,
+      "cross": "-0.00",
+      "reason": ""
+    },
+    {
+      "in": "",
+      "out": "",
+      "ok": false,
+      "cross": "",
+      "reason": "the cell is empty, and a fixed-point column has nothing to put in it"
+    },
+    {
+      "in": "abc",
+      "out": "",
+      "ok": false,
+      "cross": "",
+      "reason": "not a decimal numeral"
+    },
+    {
+      "in": "12,5",
+      "out": "",
+      "ok": false,
+      "cross": "",
+      "reason": "not a decimal numeral"
+    }
+  ]
+}
