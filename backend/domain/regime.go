@@ -31,9 +31,16 @@ type Reading struct {
 	exact   decimal
 	hasText bool // exact was readable as a numeral at all
 
-	// The ordering value, in whichever of the two forms this regime produces.
-	// Two readings are only ever compared against readings from the same
-	// regime, so the two forms never meet.
+	// canon is Canonical read back as an exact numeral, which is what this
+	// reading is ordered by. Ordering on the value the consumer would write out
+	// -- rather than on a machine number -- is what lets the browser build,
+	// written in another language, order a file exactly as the service does.
+	canon    decimal
+	hasCanon bool
+
+	// The exact integer behind a whole-number or fixed-point reading, for
+	// adding a column up without losing anything, and the binary64 value behind
+	// a floating-point one, for adding it up the way that consumer would.
 	intOK  bool
 	intVal int64
 	fltOK  bool
@@ -42,6 +49,9 @@ type Reading struct {
 
 // scaleFixed2 is the number of decimal places ValueFixed2 keeps.
 const scaleFixed2 = 2
+
+// sig15Digits is how many significant decimal digits ValueSig15 keeps.
+const sig15Digits = 15
 
 // maxFixed2IntegerDigits is how many digits ValueFixed2 allows to the left of
 // the point. Eighteen digits in all, two of them after the point, is the
@@ -83,6 +93,7 @@ func ReadCell(regime ValueRegime, text string) Reading {
 			return r
 		}
 		r.Canonical = strconv.FormatInt(v, 10)
+		r.canon, r.hasCanon = parseDecimal(r.Canonical)
 		r.Ok, r.Numeric, r.intOK, r.intVal = true, true, true, v
 		return r
 
@@ -104,11 +115,22 @@ func ReadCell(regime ValueRegime, text string) Reading {
 			r.Reason = "outside the range of a 64-bit floating-point number"
 			return r
 		}
-		if regime == ValueIEEE754 {
-			r.Canonical = strconv.FormatFloat(f, 'g', -1, 64) // shortest form that reads back the same
-		} else {
-			r.Canonical = strconv.FormatFloat(f, 'g', 15, 64) // fifteen significant digits
+		// The shortest form that reads back as the same value, as a plain
+		// numeral. Both halves matter. The shortest form is the one every
+		// binary64 implementation produces the same digits for; writing it out
+		// plainly, rather than in whatever exponent shape a language's
+		// formatter prefers, is what makes this app's answer the same answer in
+		// the service and in the browser build.
+		shortest, ok := parseDecimal(strconv.FormatFloat(f, 'g', -1, 64))
+		if !ok {
+			r.Reason = "the value could not be written back out as a numeral"
+			return r
 		}
+		if regime == ValueSig15 {
+			shortest = shortest.roundToSignificant(sig15Digits)
+		}
+		r.Canonical = shortest.text()
+		r.canon, r.hasCanon = shortest, true
 		r.Ok, r.Numeric, r.fltOK, r.fltVal = true, true, true, f
 		return r
 
@@ -131,6 +153,7 @@ func ReadCell(regime ValueRegime, text string) Reading {
 			return r
 		}
 		r.Canonical = formatUnits(units, scaleFixed2)
+		r.canon, r.hasCanon = parseDecimal(r.Canonical)
 		r.Ok, r.Numeric, r.intOK, r.intVal = true, true, true, units
 		return r
 
@@ -236,19 +259,10 @@ func CompareKeys(rule OrderRegime, a, b Reading) int {
 			return 1
 		}
 		switch {
-		case a.intOK && b.intOK:
-			if a.intVal != b.intVal {
-				if a.intVal < b.intVal {
-					return -1
-				}
-				return 1
-			}
-		case a.fltOK && b.fltOK:
-			if a.fltVal != b.fltVal { // both come from the same regime
-				if a.fltVal < b.fltVal {
-					return -1
-				}
-				return 1
+		case a.hasCanon && b.hasCanon:
+			// The value the consumer would write out, compared as a number.
+			if c := a.canon.cmp(b.canon); c != 0 {
+				return c
 			}
 		default:
 			if c := strings.Compare(a.Canonical, b.Canonical); c != 0 {

@@ -155,10 +155,10 @@ INSERT INTO read_finding (profile_id, report_id, finding_no, rule_code, consumer
                           affected_rows, detail, evidence, rule_title, leaves_open)
 SELECT 1, r.id, 9, 'CR-CELL-ROUNDED', 'sig15', '', 3, 4, 'order_id', 2, 4,
        '4 cells of the 5 numbers in "order_id" come back from "sig15" as a different number from the one the file spells',
-       'row 3 (line 4): 1000000000000000001 comes back as 1e+18 (they agree to the first 1 significant digit)
-row 4 (line 5): 1000000000000000002 comes back as 1e+18 (they agree to the first 1 significant digit)
-row 1 (line 2): 9007199254740993 comes back as 9.00719925474099e+15 (they agree to the first 15 significant digits)
-row 2 (line 3): 9007199254740992 comes back as 9.00719925474099e+15 (they agree to the first 15 significant digits)',
+       'row 3 (line 4): 1000000000000000001 comes back as 1000000000000000000 (they agree to the first 1 significant digit)
+row 4 (line 5): 1000000000000000002 comes back as 1000000000000000000 (they agree to the first 1 significant digit)
+row 1 (line 2): 9007199254740993 comes back as 9007199254740990 (they agree to the first 15 significant digits)
+row 2 (line 3): 9007199254740992 comes back as 9007199254740990 (they agree to the first 15 significant digits)',
        dr.title, dr.leaves_open
   FROM read_report r, divergence_rule dr
  WHERE r.profile_id = 1 AND r.reference = 'DEMO-0001'
@@ -170,9 +170,9 @@ INSERT INTO read_finding (profile_id, report_id, finding_no, rule_code, consumer
                           affected_rows, detail, evidence, rule_title, leaves_open)
 SELECT 1, r.id, 10, 'CR-CELL-ROUNDED', 'ieee754', '', 3, 4, 'order_id', 2, 3,
        '3 cells of the 5 numbers in "order_id" come back from "ieee754" as a different number from the one the file spells',
-       'row 3 (line 4): 1000000000000000001 comes back as 1e+18 (they agree to the first 1 significant digit)
-row 4 (line 5): 1000000000000000002 comes back as 1e+18 (they agree to the first 1 significant digit)
-row 1 (line 2): 9007199254740993 comes back as 9.007199254740992e+15 (they agree to the first 15 significant digits)',
+       'row 3 (line 4): 1000000000000000001 comes back as 1000000000000000000 (they agree to the first 1 significant digit)
+row 4 (line 5): 1000000000000000002 comes back as 1000000000000000000 (they agree to the first 1 significant digit)
+row 1 (line 2): 9007199254740993 comes back as 9007199254740992 (they agree to the first 15 significant digits)',
        dr.title, dr.leaves_open
   FROM read_report r, divergence_rule dr
  WHERE r.profile_id = 1 AND r.reference = 'DEMO-0001'

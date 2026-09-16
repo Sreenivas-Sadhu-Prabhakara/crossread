@@ -1,7 +1,7 @@
 {
   "consumer": "sig15",
   "valueRegime": "sig15",
-  "rule": "read the cell as an IEEE-754 binary64 number and write it back to fifteen significant decimal digits",
+  "rule": "read the cell as an IEEE-754 binary64 number, take the fewest digits that read back as the same value, and round those to fifteen significant decimal digits with a half going away from zero",
   "capturedBy": [
     "go1.26.0 (this build)",
     "python3 3.14.7"
@@ -32,30 +32,30 @@
     },
     {
       "in": "1234567890123456",
-      "out": "1.23456789012346e+15",
+      "out": "1234567890123460",
       "ok": true,
-      "cross": "1.23456789012346e+15",
+      "cross": "1234567890123460",
       "reason": ""
     },
     {
       "in": "1234567890123457",
-      "out": "1.23456789012346e+15",
+      "out": "1234567890123460",
       "ok": true,
-      "cross": "1.23456789012346e+15",
+      "cross": "1234567890123460",
       "reason": ""
     },
     {
       "in": "9007199254740993",
-      "out": "9.00719925474099e+15",
+      "out": "9007199254740990",
       "ok": true,
-      "cross": "9.00719925474099e+15",
+      "cross": "9007199254740990",
       "reason": ""
     },
     {
       "in": "123456789012345678",
-      "out": "1.23456789012346e+17",
+      "out": "123456789012346000",
       "ok": true,
-      "cross": "1.23456789012346e+17",
+      "cross": "123456789012346000",
       "reason": ""
     },
     {
@@ -69,7 +69,7 @@
       "in": "1e308",
       "out": "1e+308",
       "ok": true,
-      "cross": "1e+308",
+      "cross": "100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
       "reason": ""
     },
     {

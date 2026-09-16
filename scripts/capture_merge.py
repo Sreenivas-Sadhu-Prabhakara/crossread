@@ -54,7 +54,7 @@ sqlite_version = os.environ["SQLITE_VERSION"]
 RULES = {
     "int64": "read the cell as a signed 64-bit whole number, and read nothing at all from a cell that is not one or does not fit",
     "ieee754": "read the cell as an IEEE-754 binary64 number and write it back with the fewest digits that read back as the same value",
-    "sig15": "read the cell as an IEEE-754 binary64 number and write it back to fifteen significant decimal digits",
+    "sig15": "read the cell as an IEEE-754 binary64 number, take the fewest digits that read back as the same value, and round those to fifteen significant decimal digits with a half going away from zero",
     "fixed_2dp": "read the cell as an exact decimal, round it to two places with ties going away from zero, and read nothing at all from a value needing more than sixteen digits to the left of the point",
 }
 CONSUMER = {"int64": "int64", "ieee754": "ieee754", "sig15": "sig15", "fixed_2dp": "numeric2"}

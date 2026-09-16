@@ -728,10 +728,18 @@ func totalUnder(regime ValueRegime, t Table, column int) (string, bool) {
 		return strconv.FormatInt(units, 10), true
 	case ValueFixed2:
 		return formatUnits(units, scaleFixed2), true
-	case ValueIEEE754:
-		return strconv.FormatFloat(flt, 'g', -1, 64), true // shortest form that reads back the same
-	case ValueSig15:
-		return strconv.FormatFloat(flt, 'g', 15, 64), true // fifteen significant digits
+	case ValueIEEE754, ValueSig15:
+		// Written back out the same way a cell is: the shortest form that reads
+		// back as the same value, as a plain numeral, rounded to fifteen
+		// significant digits for the consumer that keeps fifteen.
+		shortest, ok := parseDecimal(strconv.FormatFloat(flt, 'g', -1, 64))
+		if !ok {
+			return "", false
+		}
+		if regime == ValueSig15 {
+			shortest = shortest.roundToSignificant(sig15Digits)
+		}
+		return shortest.text(), true
 	}
 	return "", false
 }

@@ -54,14 +54,47 @@ def read_ieee754(text):
     if why is not None:
         return None, why
     # repr is the shortest string that reads back as the same binary64 value.
-    return repr(value), None
+    # It is written out as a plain numeral so that the comparison is about the
+    # number rather than about which exponent shape each language prefers.
+    return plain(Decimal(repr(value))), None
 
 
 def read_sig15(text):
+    """Fifteen significant digits, rounded from the shortest round-tripping
+    form, with a half going away from zero.
+
+    The rule is stated in digits rather than as "%.15g" on purpose: a rule
+    written as a formatting verb means whatever each language's formatter means
+    by it, and this app is implemented twice, in two languages. Both
+    implementations round the same digits the same way.
+    """
     value, why = read_float(text)
     if why is not None:
         return None, why
-    return "%.15g" % value, None
+    with localcontext() as ctx:
+        ctx.prec = 60
+        shortest = Decimal(repr(value))
+        digits = len(shortest.as_tuple().digits)
+        if digits <= 15:
+            return plain(shortest), None
+        quantum = Decimal(1).scaleb(shortest.adjusted() - 14)
+        return plain(shortest.quantize(quantum, rounding=ROUND_HALF_UP)), None
+
+
+def plain(d):
+    """A Decimal as a plain numeral with no exponent and no trailing zeros."""
+    d = d.normalize()
+    sign, digits, exponent = d.as_tuple()
+    if not any(digits):
+        return "0"
+    text = "".join(str(x) for x in digits)
+    if exponent >= 0:
+        out = text + "0" * exponent
+    elif -exponent < len(text):
+        out = text[:exponent] + "." + text[exponent:]
+    else:
+        out = "0." + "0" * (-exponent - len(text)) + text
+    return ("-" if sign else "") + out
 
 
 def read_fixed2(text):

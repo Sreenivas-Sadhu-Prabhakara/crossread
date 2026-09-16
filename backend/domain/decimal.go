@@ -306,3 +306,154 @@ func formatUint(v uint64) string {
 	}
 	return string(buf[i:])
 }
+
+// cmp orders two numerals: negative, zero or positive, as usual.
+//
+// It compares NUMBERS, not spellings, and it uses no floating point to do it.
+// That matters for more than tidiness: the ordering a consumer applies to its
+// keys is the ordering of the values it would write back out, and comparing
+// those as text would put "10" before "9".
+func (d decimal) cmp(o decimal) int {
+	switch {
+	case d.isZero() && o.isZero():
+		return 0
+	case d.isZero():
+		if o.neg {
+			return 1
+		}
+		return -1
+	case o.isZero():
+		if d.neg {
+			return -1
+		}
+		return 1
+	case d.neg != o.neg:
+		if d.neg {
+			return -1
+		}
+		return 1
+	}
+	sign := 1
+	if d.neg {
+		sign = -1
+	}
+	if d.magnitude() != o.magnitude() {
+		if d.magnitude() < o.magnitude() {
+			return -sign
+		}
+		return sign
+	}
+	// Same sign, same magnitude: the digits decide, shorter padded with zeros.
+	a, b := d.digits, o.digits
+	for i := 0; i < len(a) || i < len(b); i++ {
+		ca, cb := byte('0'), byte('0')
+		if i < len(a) {
+			ca = a[i]
+		}
+		if i < len(b) {
+			cb = b[i]
+		}
+		if ca != cb {
+			if ca < cb {
+				return -sign
+			}
+			return sign
+		}
+	}
+	return 0
+}
+
+// roundToSignificant rounds to n significant decimal digits, taking a half away
+// from zero.
+//
+// It is how the fifteen-significant-digit consumer writes a number back out,
+// and it is stated in digits rather than in a formatting verb on purpose: a
+// rule written as "%.15g" is a rule that means whatever the language's
+// formatter means by it, and the browser build of this app is written in a
+// different language from the service. Two implementations of a rule about
+// digits agree; two implementations of a formatting verb need not.
+func (d decimal) roundToSignificant(n int) decimal {
+	if n < 1 || d.isZero() || len(d.digits) <= n {
+		return d
+	}
+	kept := []byte(d.digits[:n])
+	roundUp := d.digits[n] >= '5'
+	exp := d.exp + (len(d.digits) - n)
+	if roundUp {
+		i := n - 1
+		for i >= 0 {
+			if kept[i] < '9' {
+				kept[i]++
+				break
+			}
+			kept[i] = '0'
+			i--
+		}
+		if i < 0 {
+			kept = append([]byte{'1'}, kept...)
+			exp++
+			kept = kept[:n]
+		}
+	}
+	out := decimal{neg: d.neg, digits: string(kept), exp: exp}
+	// Trailing zeros carry into the exponent, so two numerals that are the same
+	// number are the same decimal.
+	trail := len(out.digits)
+	for trail > 0 && out.digits[trail-1] == '0' {
+		trail--
+	}
+	out.exp += len(out.digits) - trail
+	out.digits = out.digits[:trail]
+	if out.digits == "" {
+		return decimal{}
+	}
+	return out
+}
+
+// plainMagnitudeHigh and plainMagnitudeLow are where text switches to an
+// exponent.
+//
+// The thresholds are the ones a JavaScript number uses when it prints itself,
+// because that is the form most readers of a delimited file have already seen
+// and because it is a rule about digits rather than a formatting verb. A rule
+// about digits is one two languages implement the same way; a formatting verb
+// means whatever each language's formatter means by it, and the browser build
+// of this app is written in a different language from the service.
+const (
+	plainMagnitudeHigh = 21
+	plainMagnitudeLow  = -6
+)
+
+// text is how a consumer writes this number back out.
+//
+// Plain for the range people read plainly, and an exponent beyond it, so that a
+// value at the edge of what a binary64 holds does not come back as three
+// hundred digits.
+func (d decimal) text() string {
+	if d.isZero() {
+		return "0"
+	}
+	m := d.magnitude()
+	if m <= plainMagnitudeHigh && m > plainMagnitudeLow {
+		return d.plain()
+	}
+	var b strings.Builder
+	if d.neg {
+		b.WriteByte('-')
+	}
+	b.WriteByte(d.digits[0])
+	if len(d.digits) > 1 {
+		b.WriteByte('.')
+		b.WriteString(d.digits[1:])
+	}
+	b.WriteByte('e')
+	exp := m - 1
+	if exp < 0 {
+		b.WriteByte('-')
+		exp = -exp
+	} else {
+		b.WriteByte('+')
+	}
+	b.WriteString(formatUint(uint64(exp)))
+	return b.String()
+}

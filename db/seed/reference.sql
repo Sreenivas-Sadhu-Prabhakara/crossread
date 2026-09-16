@@ -107,7 +107,7 @@ INSERT INTO consumer (profile_id, code, label, value_regime, identity_regime, or
 VALUES (1, 'ieee754', 'IEEE-754 binary64 — JSON, JavaScript, and most readers that decide a column is a number', 'ieee754', 'value', 'value',
         'fixture_ieee754.json',
         'go1.26.0 (this build) and python3 3.14.7',
-        'The cell is read into an IEEE-754 binary64 value and written back with the fewest digits that read as the same value. Only a decimal numeral is read: a hexadecimal float, Inf and NaN are not. Two cells are one key when they land on the same binary64 value, which is how two ids that differ in the file become one key. The order is the order of the values.', 'seed')
+        'The cell is read into an IEEE-754 binary64 value and written back with the fewest digits that read as the same value, plainly where a number is read plainly and with an exponent past that. Only a decimal numeral is read: a hexadecimal float, Inf and NaN are not. Two cells are one key when they land on the same binary64 value, which is how two ids that differ in the file become one key. The order is the order of the values.', 'seed')
 ON CONFLICT (profile_id, code) DO UPDATE
    SET label           = EXCLUDED.label,
        value_regime    = EXCLUDED.value_regime,
@@ -123,7 +123,7 @@ INSERT INTO consumer (profile_id, code, label, value_regime, identity_regime, or
 VALUES (1, 'sig15', 'Fifteen significant decimal digits — a number that has been through a round trip keeping fifteen', 'sig15', 'value', 'value',
         'fixture_sig15.json',
         'go1.26.0 (this build) and python3 3.14.7',
-        'The cell is read into an IEEE-754 binary64 value and written back to fifteen significant decimal digits, trailing zeros dropped. Two cells are one key when those fifteen digits are the same. It is the rule, not a product: nothing was run through a spreadsheet to capture this, and the app never says what any spreadsheet would do.', 'seed')
+        'The cell is read into an IEEE-754 binary64 value, written back with the fewest digits that read as the same value, and those digits are rounded to fifteen significant decimal places with a half going away from zero. Two cells are one key when the fifteen digits are the same. The rule is stated in digits rather than as a formatting verb because this app is implemented twice, in two languages, and both have to round the same digits the same way. It is the rule, not a product: nothing was run through a spreadsheet to capture it, and this app never says what any spreadsheet would do.', 'seed')
 ON CONFLICT (profile_id, code) DO UPDATE
    SET label           = EXCLUDED.label,
        value_regime    = EXCLUDED.value_regime,
