@@ -3,54 +3,84 @@ package api
 import (
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/Sreenivas-Sadhu-Prabhakara/crossread/backend/domain"
 )
 
-func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
-}
+// maxSourceBytes caps how much file text one request may carry, before the
+// max-file-bytes setting is even consulted. It is the request-size rule, and it
+// exists so that a client cannot make the server hold an arbitrary amount of
+// text in memory while the setting is read out of the database.
+const maxSourceBytes = 4 << 20
 
-// --- rate card -------------------------------------------------------------
-
-func (s *Server) handleListRates(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
+	// The health endpoint counts the corpus rather than echoing a constant. A
+	// server that is listening but has not seeded is not healthy for this app's
+	// purposes, and a fixed "ok" would not say so.
 	pid, err := profileID(r)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "X-Profile-Id", err.Error())
 		return
 	}
-	includeRetired := r.URL.Query().Get("includeRetired") == "true"
-
-	rates, err := s.store.ListRates(r.Context(), pid, includeRetired)
+	consumers, err := s.store.ListConsumers(r.Context(), pid, true)
 	if err != nil {
-		s.writeStoreError(w, r, "ListRates", err)
+		s.writeStoreError(w, r, "ListConsumers", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"rates": ratesToDTO(rates)})
+	rules, err := s.store.ListRules(r.Context(), pid, true)
+	if err != nil {
+		s.writeStoreError(w, r, "ListRules", err)
+		return
+	}
+	verified := 0
+	for _, c := range consumers {
+		if c.Verified() {
+			verified++
+		}
+	}
+	writeJSON(w, http.StatusOK, healthResponse{
+		Status: "ok", Consumers: len(consumers), Verified: verified, Rules: len(rules),
+	})
 }
 
-func (s *Server) handleGetRate(w http.ResponseWriter, r *http.Request) {
+// --- the consumer corpus ----------------------------------------------------
+
+func (s *Server) handleListConsumers(w http.ResponseWriter, r *http.Request) {
 	pid, err := profileID(r)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "X-Profile-Id", err.Error())
 		return
 	}
-	rate, err := s.store.GetRate(r.Context(), pid, r.PathValue("code"))
+	consumers, err := s.store.ListConsumers(r.Context(), pid, r.URL.Query().Get("includeRetired") == "true")
 	if err != nil {
-		s.writeStoreError(w, r, "GetRate", err)
+		s.writeStoreError(w, r, "ListConsumers", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, rateToDTO(rate))
+	writeJSON(w, http.StatusOK, consumersResponse{Consumers: consumersToDTO(consumers)})
 }
 
-func (s *Server) handleUpdateRate(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleGetConsumer(w http.ResponseWriter, r *http.Request) {
 	pid, err := profileID(r)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "X-Profile-Id", err.Error())
 		return
 	}
+	c, err := s.store.GetConsumer(r.Context(), pid, r.PathValue("code"))
+	if err != nil {
+		s.writeStoreError(w, r, "GetConsumer", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, consumerResponse{Consumer: consumerToDTO(c)})
+}
 
-	var req rateUpdateRequest
+func (s *Server) handleUpdateConsumer(w http.ResponseWriter, r *http.Request) {
+	pid, err := profileID(r)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "X-Profile-Id", err.Error())
+		return
+	}
+	var req consumerUpdateRequest
 	if err := decodeJSON(w, r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "body", err.Error())
 		return
@@ -64,23 +94,21 @@ func (s *Server) handleUpdateRate(w http.ResponseWriter, r *http.Request) {
 		writeFieldErrors(w, http.StatusBadRequest, errs)
 		return
 	}
-
-	rate, err := s.store.UpdateRate(r.Context(), pid, r.PathValue("code"), update)
+	c, err := s.store.UpdateConsumer(r.Context(), pid, r.PathValue("code"), update)
 	if err != nil {
-		s.writeStoreError(w, r, "UpdateRate", err)
+		s.writeStoreError(w, r, "UpdateConsumer", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, rateToDTO(rate))
+	writeJSON(w, http.StatusOK, consumerResponse{Consumer: consumerToDTO(c)})
 }
 
-func (s *Server) handleSetRateActive(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleSetConsumerActive(w http.ResponseWriter, r *http.Request) {
 	pid, err := profileID(r)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "X-Profile-Id", err.Error())
 		return
 	}
-
-	var req rateActiveRequest
+	var req activeRequest
 	if err := decodeJSON(w, r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "body", err.Error())
 		return
@@ -89,16 +117,96 @@ func (s *Server) handleSetRateActive(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "active", "this field is required")
 		return
 	}
-
-	rate, err := s.store.SetRateActive(r.Context(), pid, r.PathValue("code"), *req.Active)
+	c, err := s.store.SetConsumerActive(r.Context(), pid, r.PathValue("code"), *req.Active)
 	if err != nil {
-		s.writeStoreError(w, r, "SetRateActive", err)
+		s.writeStoreError(w, r, "SetConsumerActive", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, rateToDTO(rate))
+	writeJSON(w, http.StatusOK, consumerResponse{Consumer: consumerToDTO(c)})
 }
 
-// --- settings --------------------------------------------------------------
+// --- the divergence corpus --------------------------------------------------
+
+func (s *Server) handleListRules(w http.ResponseWriter, r *http.Request) {
+	pid, err := profileID(r)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "X-Profile-Id", err.Error())
+		return
+	}
+	rules, err := s.store.ListRules(r.Context(), pid, r.URL.Query().Get("includeRetired") == "true")
+	if err != nil {
+		s.writeStoreError(w, r, "ListRules", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, rulesResponse{Rules: rulesToDTO(rules)})
+}
+
+func (s *Server) handleGetRule(w http.ResponseWriter, r *http.Request) {
+	pid, err := profileID(r)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "X-Profile-Id", err.Error())
+		return
+	}
+	rule, err := s.store.GetRule(r.Context(), pid, r.PathValue("code"))
+	if err != nil {
+		s.writeStoreError(w, r, "GetRule", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, ruleResponse{Rule: ruleToDTO(rule)})
+}
+
+func (s *Server) handleUpdateRule(w http.ResponseWriter, r *http.Request) {
+	pid, err := profileID(r)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "X-Profile-Id", err.Error())
+		return
+	}
+	var req ruleUpdateRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "body", err.Error())
+		return
+	}
+	update, errs := req.toDomain()
+	if !errs.OK() {
+		writeFieldErrors(w, http.StatusBadRequest, errs)
+		return
+	}
+	if errs := update.Validate(); !errs.OK() {
+		writeFieldErrors(w, http.StatusBadRequest, errs)
+		return
+	}
+	rule, err := s.store.UpdateRule(r.Context(), pid, r.PathValue("code"), update)
+	if err != nil {
+		s.writeStoreError(w, r, "UpdateRule", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, ruleResponse{Rule: ruleToDTO(rule)})
+}
+
+func (s *Server) handleSetRuleActive(w http.ResponseWriter, r *http.Request) {
+	pid, err := profileID(r)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "X-Profile-Id", err.Error())
+		return
+	}
+	var req activeRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "body", err.Error())
+		return
+	}
+	if req.Active == nil {
+		writeError(w, http.StatusBadRequest, "active", "this field is required")
+		return
+	}
+	rule, err := s.store.SetRuleActive(r.Context(), pid, r.PathValue("code"), *req.Active)
+	if err != nil {
+		s.writeStoreError(w, r, "SetRuleActive", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, ruleResponse{Rule: ruleToDTO(rule)})
+}
+
+// --- settings ---------------------------------------------------------------
 
 func (s *Server) handleListSettings(w http.ResponseWriter, r *http.Request) {
 	pid, err := profileID(r)
@@ -111,7 +219,7 @@ func (s *Server) handleListSettings(w http.ResponseWriter, r *http.Request) {
 		s.writeStoreError(w, r, "ListSettings", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"settings": settingsToDTO(settings)})
+	writeJSON(w, http.StatusOK, settingsResponse{Settings: settingsToDTO(settings)})
 }
 
 func (s *Server) handleUpdateSetting(w http.ResponseWriter, r *http.Request) {
@@ -120,7 +228,6 @@ func (s *Server) handleUpdateSetting(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "X-Profile-Id", err.Error())
 		return
 	}
-
 	var req settingUpdateRequest
 	if err := decodeJSON(w, r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "body", err.Error())
@@ -130,72 +237,97 @@ func (s *Server) handleUpdateSetting(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "valueInt", "this field is required")
 		return
 	}
-	if *req.ValueInt < 0 {
-		writeError(w, http.StatusBadRequest, "valueInt", "this value cannot be negative")
+	key := r.PathValue("key")
+	if errs := domain.ValidateSettingValue(key, *req.ValueInt); !errs.OK() {
+		writeFieldErrors(w, http.StatusBadRequest, errs)
 		return
 	}
-
-	setting, err := s.store.UpdateSetting(r.Context(), pid, r.PathValue("key"), *req.ValueInt)
+	setting, err := s.store.UpdateSetting(r.Context(), pid, key, *req.ValueInt)
 	if err != nil {
 		s.writeStoreError(w, r, "UpdateSetting", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, settingToDTO(setting))
+	writeJSON(w, http.StatusOK, settingResponse{Setting: settingToDTO(setting)})
 }
 
-// --- pricing ---------------------------------------------------------------
+// --- reading ----------------------------------------------------------------
 
-func (s *Server) handleEstimate(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleRead(w http.ResponseWriter, r *http.Request) {
 	pid, err := profileID(r)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "X-Profile-Id", err.Error())
 		return
 	}
-
-	var req estimateRequest
+	var req readRequest
 	if err := decodeJSON(w, r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "body", err.Error())
 		return
 	}
 
 	errs := domain.FieldErrors{}
-	jobDate, dateErr := domain.ParseDate(req.JobDate)
-	if dateErr != nil {
-		errs.Add("jobDate", dateErr.Error())
+	if req.Source == "" {
+		errs.Add("source", "there is no file content to read")
 	}
-	if len(req.Lines) == 0 {
-		errs.Add("lines", "a job needs at least one line item")
+	if len(req.Source) > maxSourceBytes {
+		errs.Add("source", "this request is larger than the "+strconv.Itoa(maxSourceBytes)+
+			" bytes one request may carry")
 	}
-	if len(req.Lines) > domain.MaxJobLines {
-		errs.Add("lines", "a job can carry at most "+strconv.Itoa(domain.MaxJobLines)+" line items")
+	if len(req.Filename) > domain.MaxFilenameChars {
+		errs.Add("filename", "the file name must be 200 characters or fewer")
+	}
+	for field, msg := range domain.ValidateReadOptions(req.KeyColumn, req.Delimiter, req.page()) {
+		errs.Add(field, msg)
 	}
 	if !errs.OK() {
 		writeFieldErrors(w, http.StatusBadRequest, errs)
 		return
 	}
 
-	quoteInput, errs, err := s.buildQuoteInput(r, pid, jobDate, req.Lines)
+	report, err := s.read(r, pid, domain.ReadRequest{
+		Filename: req.Filename, Source: req.Source, KeyColumn: req.KeyColumn,
+		DelimiterName: req.Delimiter, Page: req.page(),
+	})
 	if err != nil {
-		s.writeStoreError(w, r, "ListRates", err)
+		s.writeStoreError(w, r, "read", err)
 		return
 	}
-	if !errs.OK() {
-		writeFieldErrors(w, http.StatusBadRequest, errs)
-		return
-	}
-
-	writeJSON(w, http.StatusOK, quoteToDTO(domain.PriceJob(quoteInput)))
+	writeJSON(w, http.StatusOK, reportResponse{Report: reportToDTO(report)})
 }
 
-// --- jobs ------------------------------------------------------------------
+// read loads the two corpora and the settings and runs the engine. It is the
+// one place a report is produced, so the interface, the command line and the
+// saved runs cannot disagree about what this app says about a file.
+func (s *Server) read(r *http.Request, pid int64, req domain.ReadRequest) (domain.Report, error) {
+	consumers, err := s.store.ListConsumers(r.Context(), pid, true)
+	if err != nil {
+		return domain.Report{}, err
+	}
+	rules, err := s.store.ListRules(r.Context(), pid, true)
+	if err != nil {
+		return domain.Report{}, err
+	}
+	settings, err := s.store.ListSettings(r.Context(), pid)
+	if err != nil {
+		return domain.Report{}, err
+	}
+	read := domain.ReadSettingsFrom(settings)
+	if req.Page.Size < 1 {
+		req.Page.Size = read.PageSize
+	}
+	if strings.TrimSpace(req.Filename) == "" {
+		req.Filename = "(pasted text)"
+	}
+	return domain.Evaluate(req, domain.NewConsumerSet(consumers), domain.NewRuleSet(rules), read), nil
+}
 
-func (s *Server) handleListJobs(w http.ResponseWriter, r *http.Request) {
+// --- saved runs -------------------------------------------------------------
+
+func (s *Server) handleListRuns(w http.ResponseWriter, r *http.Request) {
 	pid, err := profileID(r)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "X-Profile-Id", err.Error())
 		return
 	}
-
 	limit := 0
 	if raw := r.URL.Query().Get("limit"); raw != "" {
 		parsed, parseErr := strconv.Atoi(raw)
@@ -205,16 +337,15 @@ func (s *Server) handleListJobs(w http.ResponseWriter, r *http.Request) {
 		}
 		limit = parsed
 	}
-
-	jobs, err := s.store.ListJobs(r.Context(), pid, limit)
+	runs, err := s.store.ListRuns(r.Context(), pid, limit)
 	if err != nil {
-		s.writeStoreError(w, r, "ListJobs", err)
+		s.writeStoreError(w, r, "ListRuns", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"jobs": jobsToDTO(jobs)})
+	writeJSON(w, http.StatusOK, runsResponse{Runs: runsToDTO(runs)})
 }
 
-func (s *Server) handleGetJob(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleGetRun(w http.ResponseWriter, r *http.Request) {
 	pid, err := profileID(r)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "X-Profile-Id", err.Error())
@@ -222,54 +353,53 @@ func (s *Server) handleGetJob(w http.ResponseWriter, r *http.Request) {
 	}
 	id, parseErr := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if parseErr != nil || id <= 0 {
-		writeError(w, http.StatusBadRequest, "id", "the job id must be a positive whole number")
+		writeError(w, http.StatusBadRequest, "id", "the run id must be a positive whole number")
 		return
 	}
-
-	job, err := s.store.GetJob(r.Context(), pid, id)
+	run, err := s.store.GetRun(r.Context(), pid, id)
 	if err != nil {
-		s.writeStoreError(w, r, "GetJob", err)
+		s.writeStoreError(w, r, "GetRun", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, jobToDTO(job))
+	writeJSON(w, http.StatusOK, runToDTO(run))
 }
 
-func (s *Server) handleCreateJob(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleCreateRun(w http.ResponseWriter, r *http.Request) {
 	pid, err := profileID(r)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "X-Profile-Id", err.Error())
 		return
 	}
-
-	var req createJobRequest
+	var req saveRunRequest
 	if err := decodeJSON(w, r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "body", err.Error())
 		return
 	}
 
 	errs := domain.FieldErrors{}
-	jobDate, dateErr := domain.ParseDate(req.JobDate)
+	runDate, dateErr := domain.ParseDate(req.RunDate)
 	if dateErr != nil {
-		errs.Add("jobDate", dateErr.Error())
+		errs.Add("runDate", dateErr.Error())
+	}
+	if len(req.Source) > maxSourceBytes {
+		errs.Add("source", "this request is larger than the "+strconv.Itoa(maxSourceBytes)+
+			" bytes one request may carry")
 	}
 
-	in := domain.JobInput{
-		Reference: req.Reference,
-		Title:     req.Title,
-		Customer:  req.Customer,
-		JobDate:   jobDate,
-		Notes:     req.Notes,
-		Lines:     make([]domain.JobLineInput, 0, len(req.Lines)),
-	}
-	for _, l := range req.Lines {
-		in.Lines = append(in.Lines, domain.JobLineInput{
-			RateCode: l.RateCode, Description: l.Description, QuantityMilli: l.QuantityMilli,
-		})
+	in := domain.RunInput{
+		Reference:     strings.TrimSpace(req.Reference),
+		Title:         strings.TrimSpace(req.Title),
+		Filename:      strings.TrimSpace(req.Filename),
+		RunDate:       runDate,
+		Source:        req.Source,
+		KeyColumn:     req.KeyColumn,
+		DelimiterName: req.Delimiter,
+		Page:          req.page(),
 	}
 	for field, msg := range in.Validate() {
-		// A missing job date is already reported above, in the parser's own
-		// words; do not also report it as "required".
-		if field == "jobDate" && dateErr != nil {
+		// A missing date is already reported above, in the parser's own words;
+		// do not also report it as "required".
+		if field == "runDate" && dateErr != nil {
 			continue
 		}
 		errs.Add(field, msg)
@@ -279,86 +409,45 @@ func (s *Server) handleCreateJob(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	quoteInput, errs, err := s.buildQuoteInput(r, pid, jobDate, req.Lines)
+	report, err := s.read(r, pid, domain.ReadRequest{
+		Filename: in.Filename, Source: in.Source, KeyColumn: in.KeyColumn,
+		DelimiterName: in.DelimiterName, Page: in.Page,
+	})
 	if err != nil {
-		s.writeStoreError(w, r, "ListRates", err)
+		s.writeStoreError(w, r, "read", err)
 		return
 	}
-	if !errs.OK() {
-		writeFieldErrors(w, http.StatusBadRequest, errs)
+	switch {
+	case report.TooLarge:
+		writeError(w, http.StatusBadRequest, "source",
+			"this file is larger than the limit in the settings, so it was not read and there is no report to save")
+		return
+	case report.TooManyRows:
+		writeError(w, http.StatusBadRequest, "source",
+			"this file carries more rows than the limit in the settings, so it was not read and there is no report to save")
+		return
+	case report.Unreadable:
+		writeError(w, http.StatusBadRequest, "source",
+			"this file could not be read as a delimited table: "+report.UnreadableReason)
+		return
+	case report.Truncated:
+		writeError(w, http.StatusBadRequest, "source",
+			"this file produced more findings than the limit in the settings, so the list is not the whole one and saving it would be saving a part as if it were all")
+		return
+	case report.ExcludedFromRollup() > 0:
+		writeError(w, http.StatusBadRequest, "source",
+			"this report carries findings from a consumer with no captured fixture; retire it or capture one, because a saved run must not record a guess beside a capture")
 		return
 	}
 
-	quote := domain.PriceJob(quoteInput)
-	if !quote.OK {
-		writeError(w, http.StatusBadRequest, "lines", quote.Note)
-		return
-	}
-	for i, line := range quote.Lines {
-		if line.NotBillable {
-			errs.Add("lines["+strconv.Itoa(i)+"].quantityMilli",
-				"this rate cannot be billed at any quantity; check its maximum on the rate card")
-		}
-	}
-	if !errs.OK() {
-		writeFieldErrors(w, http.StatusBadRequest, errs)
-		return
-	}
-
-	job, err := s.store.CreateJob(r.Context(), pid, in, quote)
+	// The page configuration a run is SAVED under is the one it was actually
+	// read under, not the one that was asked for: a walk that did not run is
+	// recorded as not run.
+	in.Page = report.Page
+	run, err := s.store.CreateRun(r.Context(), pid, in, report)
 	if err != nil {
-		s.writeStoreError(w, r, "CreateJob", err)
+		s.writeStoreError(w, r, "CreateRun", err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, jobToDTO(job))
-}
-
-// buildQuoteInput resolves each requested line against the rate card and
-// assembles the calculation's input.
-//
-// Rates are read once and looked up in memory, so a job of two hundred lines is
-// two queries rather than two hundred. Retired rates are not in the map, so a
-// rate the shopkeeper has taken out of use cannot be quoted.
-func (s *Server) buildQuoteInput(r *http.Request, pid int64, jobDate domain.Date, lines []lineRequest) (domain.QuoteInput, domain.FieldErrors, error) {
-	errs := domain.FieldErrors{}
-
-	rates, err := s.store.ListRates(r.Context(), pid, false)
-	if err != nil {
-		return domain.QuoteInput{}, errs, err
-	}
-	byCode := make(map[string]domain.Rate, len(rates))
-	for _, rate := range rates {
-		byCode[rate.Code] = rate
-	}
-
-	settings, err := s.store.ListSettings(r.Context(), pid)
-	if err != nil {
-		return domain.QuoteInput{}, errs, err
-	}
-
-	in := domain.QuoteInput{
-		JobDate:  jobDate,
-		Settings: domain.PricingSettingsFrom(settings),
-		Lines:    make([]domain.QuoteLineInput, 0, len(lines)),
-	}
-	for i, l := range lines {
-		field := "lines[" + strconv.Itoa(i) + "]"
-		rate, known := byCode[l.RateCode]
-		if !known {
-			errs.Add(field+".rateCode", "there is no rate with this code on the rate card")
-			continue
-		}
-		if l.QuantityMilli <= 0 {
-			errs.Add(field+".quantityMilli", "quantity must be greater than zero")
-			continue
-		}
-		if l.QuantityMilli > domain.MaxQuantityMilli {
-			errs.Add(field+".quantityMilli", "quantity is above the highest quantity this app carries")
-			continue
-		}
-		in.Lines = append(in.Lines, domain.QuoteLineInput{
-			Rate: rate, Description: l.Description, QuantityMilli: l.QuantityMilli,
-		})
-	}
-	return in, errs, nil
+	writeJSON(w, http.StatusCreated, runToDTO(run))
 }

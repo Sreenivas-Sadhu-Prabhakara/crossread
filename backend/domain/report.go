@@ -353,8 +353,12 @@ func ValidateReadOptions(keyColumn, delimiterName string, page PageConfig) Field
 		errs.Add("pageMode", "the page walk must be one of: "+strings.Join(PageModeNames(), ", "))
 	}
 	if page.Mode == PageSingle || page.Mode == PageSplit {
-		if page.Size < 1 || page.Size > MaxPageSizeAllowed {
-			errs.Add("pageSize", "a page must hold between 1 and 100000 keys")
+		// Zero means "whatever the setting says", which is what both the
+		// command line and the interface send when nobody has chosen. It is
+		// resolved before the walk runs, and a walk is never run at a page size
+		// of zero: WalkPages refuses that outright.
+		if page.Size < 0 || page.Size > MaxPageSizeAllowed {
+			errs.Add("pageSize", "a page must hold between 1 and 100000 keys, or nothing at all to use the setting")
 		}
 		if strings.TrimSpace(page.SortConsumer) == "" {
 			errs.Add("sortConsumer", "a page walk needs the consumer whose order the ORDER BY uses")

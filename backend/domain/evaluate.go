@@ -393,11 +393,10 @@ func evaluateKeys(c Consumer, keys *keyIndex, readings []Reading, keyColumn stri
 		add(RuleKeyMerge, inRollup, Finding{
 			ConsumerCode: c.Code, Column: keyColumn,
 			Row: keys.rows[merged[0][0]], Line: keys.lines[merged[0][0]], AffectedRows: rows,
-			Detail: fmt.Sprintf("under %s, %s collapse into %s: %s stops being a key of its own, "+
-				"and %s end up sharing a key with a row that had a different one in the file",
+			Detail: fmt.Sprintf("under %s, %s collapse into %s, so %s end up sharing a key with "+
+				"a row that had a different one in the file",
 				quoted(c.Code), plural(lost+len(merged), "distinct key", "distinct keys"),
-				plural(len(merged), "key", "keys"),
-				plural(lost, "key", "keys"), plural(rows, "row", "rows")),
+				plural(len(merged), "key", "keys"), plural(rows, "row", "rows")),
 			Evidence: mergeEvidence(keys, merged, settings.ExampleKeys),
 		})
 	}
@@ -582,7 +581,7 @@ func roundedEvidence(ex []cellExample, limit int) string {
 			fmt.Fprintf(&b, "and %s more\n", plural(len(ex)-limit, "cell", "cells"))
 			break
 		}
-		fmt.Fprintf(&b, "row %d (line %d): %s comes back as %s (the first %s agree)\n",
+		fmt.Fprintf(&b, "row %d (line %d): %s comes back as %s (they agree to the first %s)\n",
 			e.row, e.line, e.left, e.right, plural(e.agree, "significant digit", "significant digits"))
 	}
 	return strings.TrimRight(b.String(), "\n")

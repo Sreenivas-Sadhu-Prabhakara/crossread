@@ -2,67 +2,163 @@ package api
 
 import (
 	"context"
-	"fmt"
+	"errors"
 	"sort"
+	"strings"
+	"sync"
+	"time"
 
 	"github.com/Sreenivas-Sadhu-Prabhakara/crossread/backend/domain"
 )
 
-// fakeStore is an in-memory domain.Store. The handler tests run against it, so
-// they need no Postgres: that is what declaring the interface in the domain
-// buys. The pgx implementation is tested separately, against a real database.
+// fakeStore is an in-memory domain.Store.
+//
+// The handlers are tested against this rather than against SQLite, which is the
+// whole reason domain.Store is declared in the domain: this package has never
+// heard of a database, so a handler test is about the handler.
 type fakeStore struct {
-	rates    map[string]domain.Rate
-	settings map[string]domain.Setting
-	jobs     map[int64]domain.Job
-	nextID   int64
+	mu        sync.Mutex
+	consumers map[string]domain.Consumer
+	rules     map[string]domain.Rule
+	settings  map[string]domain.Setting
+	runs      map[int64]domain.Run
+	nextID    int64
 
-	// failWith, when set, is returned by every method, so the handlers' 500
-	// path can be exercised.
+	// failWith, when set, is returned by every method, so the mapping from a
+	// store failure to a status code can be exercised.
 	failWith error
 }
 
-var _ domain.Store = (*fakeStore)(nil)
-
 func newFakeStore() *fakeStore {
 	f := &fakeStore{
-		rates:    map[string]domain.Rate{},
-		settings: map[string]domain.Setting{},
-		jobs:     map[int64]domain.Job{},
-		nextID:   1,
+		consumers: map[string]domain.Consumer{},
+		rules:     map[string]domain.Rule{},
+		settings:  map[string]domain.Setting{},
+		runs:      map[int64]domain.Run{},
+		nextID:    1,
 	}
-	// The same values db/seed/reference.sql ships, so the handler tests and the
-	// seed cannot disagree about what a fresh install looks like.
-	for _, r := range []domain.Rate{
-		{Code: "labour_hour", Label: "Labour, per hour", Unit: "hour", RatePaise: 25000,
-			MinQtyMilli: 1000, StepQtyMilli: 500, MaxQtyMilli: 12000, Active: true, Source: domain.SourceSeed},
-		{Code: "material_sheet", Label: "Sheet material", Unit: "sheet", RatePaise: 120000,
-			MinQtyMilli: 1000, StepQtyMilli: 1000, MaxQtyMilli: 100000, Active: true, Source: domain.SourceSeed},
-		{Code: "edge_finish_ft", Label: "Edge finishing, per running foot", Unit: "running ft", RatePaise: 4000,
-			MinQtyMilli: 1000, StepQtyMilli: 1000, MaxQtyMilli: 500000, Active: true, Source: domain.SourceSeed},
-		{Code: "retired_rate", Label: "Something no longer offered", Unit: "job", RatePaise: 10000,
-			MinQtyMilli: 1000, StepQtyMilli: 1000, MaxQtyMilli: 1000, Active: false, Source: domain.SourceUser},
-	} {
-		f.rates[r.Code] = r
+	now := time.Date(2026, 3, 2, 10, 0, 0, 0, time.UTC)
+	add := func(c domain.Consumer) {
+		c.Active, c.Source, c.UpdatedAt = true, domain.SourceSeed, now
+		f.consumers[c.Code] = c
 	}
-	for _, s := range []domain.Setting{
-		{Key: domain.SettingMinimumJobChargePaise, Label: "Minimum charge for any job", Unit: "paise",
-			ValueInt: 50000, Source: domain.SourceSeed},
-		{Key: domain.SettingQuoteValidityDays, Label: "Days a quoted price stays valid", Unit: "days",
-			ValueInt: 30, Source: domain.SourceSeed},
-	} {
-		f.settings[s.Key] = s
+	add(domain.Consumer{ID: 1, Code: "bytes_exact", Label: "Byte-exact text",
+		Value: domain.ValueText, Identity: domain.IdentityExact, Order: domain.OrderBytes,
+		FixtureID: "fixture_bytes_exact.json", CapturedBy: "two engines", Basis: "the bytes as they stand"})
+	add(domain.Consumer{ID: 2, Code: "ascii_ci", Label: "ASCII case-insensitive text",
+		Value: domain.ValueText, Identity: domain.IdentityASCIIFold, Order: domain.OrderASCIIFold,
+		FixtureID: "fixture_ascii_ci.json", CapturedBy: "two engines", Basis: "A-Z fold to a-z"})
+	add(domain.Consumer{ID: 3, Code: "ieee754", Label: "IEEE-754 binary64",
+		Value: domain.ValueIEEE754, Identity: domain.IdentityValue, Order: domain.OrderValue,
+		FixtureID: "fixture_ieee754.json", CapturedBy: "two engines", Basis: "a binary64 value"})
+
+	for i, code := range domain.EmittedRuleCodes() {
+		f.rules[code] = domain.Rule{
+			ID: int64(i + 1), Code: code, Title: "title for " + code, Tier: domain.TierRows,
+			Meaning: "meaning", LeavesOpen: "what it does not settle",
+			Active: true, Source: domain.SourceSeed, UpdatedAt: now,
+		}
+	}
+	for i, key := range []string{domain.SettingMaxFindings, domain.SettingMaxFileBytes,
+		domain.SettingMaxRows, domain.SettingExampleKeys, domain.SettingPageSize,
+		domain.SettingPageWalkMaxKeys} {
+		f.settings[key] = domain.Setting{
+			ID: int64(i + 1), Key: key, Label: "label", Unit: "count",
+			ValueInt: defaultFor(key), Source: domain.SourceSeed, UpdatedAt: now,
+		}
 	}
 	return f
 }
 
-func (f *fakeStore) ListRates(_ context.Context, _ int64, includeInactive bool) ([]domain.Rate, error) {
-	if f.failWith != nil {
-		return nil, f.failWith
+func defaultFor(key string) int64 {
+	switch key {
+	case domain.SettingMaxFindings:
+		return domain.DefaultMaxFindings
+	case domain.SettingMaxFileBytes:
+		return domain.DefaultMaxFileBytes
+	case domain.SettingMaxRows:
+		return domain.DefaultMaxRows
+	case domain.SettingExampleKeys:
+		return domain.DefaultExampleKeys
+	case domain.SettingPageSize:
+		return domain.DefaultPageSize
+	default:
+		return domain.DefaultPageWalkMaxKeys
 	}
-	out := []domain.Rate{}
-	for _, r := range f.rates {
-		if r.Active || includeInactive {
+}
+
+func (f *fakeStore) fail() error { return f.failWith }
+
+func (f *fakeStore) ListConsumers(_ context.Context, _ int64, includeRetired bool) ([]domain.Consumer, error) {
+	if err := f.fail(); err != nil {
+		return nil, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := []domain.Consumer{}
+	for _, c := range f.consumers {
+		if c.Active || includeRetired {
+			out = append(out, c)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Code < out[j].Code })
+	return out, nil
+}
+
+func (f *fakeStore) GetConsumer(_ context.Context, _ int64, code string) (domain.Consumer, error) {
+	if err := f.fail(); err != nil {
+		return domain.Consumer{}, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	c, ok := f.consumers[code]
+	if !ok {
+		return domain.Consumer{}, domain.ErrNotFound
+	}
+	return c, nil
+}
+
+func (f *fakeStore) UpdateConsumer(_ context.Context, _ int64, code string, in domain.ConsumerUpdate) (domain.Consumer, error) {
+	if err := f.fail(); err != nil {
+		return domain.Consumer{}, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	c, ok := f.consumers[code]
+	if !ok {
+		return domain.Consumer{}, domain.ErrNotFound
+	}
+	c.Label, c.Value, c.Identity, c.Order = in.Label, in.Value, in.Identity, in.Order
+	c.FixtureID, c.CapturedBy, c.Basis = in.FixtureID, in.CapturedBy, in.Basis
+	c.Source = domain.SourceUser
+	f.consumers[code] = c
+	return c, nil
+}
+
+func (f *fakeStore) SetConsumerActive(_ context.Context, _ int64, code string, active bool) (domain.Consumer, error) {
+	if err := f.fail(); err != nil {
+		return domain.Consumer{}, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	c, ok := f.consumers[code]
+	if !ok {
+		return domain.Consumer{}, domain.ErrNotFound
+	}
+	c.Active, c.Source = active, domain.SourceUser
+	f.consumers[code] = c
+	return c, nil
+}
+
+func (f *fakeStore) ListRules(_ context.Context, _ int64, includeRetired bool) ([]domain.Rule, error) {
+	if err := f.fail(); err != nil {
+		return nil, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := []domain.Rule{}
+	for _, r := range f.rules {
+		if r.Active || includeRetired {
 			out = append(out, r)
 		}
 	}
@@ -70,50 +166,56 @@ func (f *fakeStore) ListRates(_ context.Context, _ int64, includeInactive bool) 
 	return out, nil
 }
 
-func (f *fakeStore) GetRate(_ context.Context, _ int64, code string) (domain.Rate, error) {
-	if f.failWith != nil {
-		return domain.Rate{}, f.failWith
+func (f *fakeStore) GetRule(_ context.Context, _ int64, code string) (domain.Rule, error) {
+	if err := f.fail(); err != nil {
+		return domain.Rule{}, err
 	}
-	r, ok := f.rates[code]
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	r, ok := f.rules[code]
 	if !ok {
-		return domain.Rate{}, fmt.Errorf("get rate: %w", domain.ErrNotFound)
+		return domain.Rule{}, domain.ErrNotFound
 	}
 	return r, nil
 }
 
-func (f *fakeStore) UpdateRate(_ context.Context, _ int64, code string, in domain.RateUpdate) (domain.Rate, error) {
-	if f.failWith != nil {
-		return domain.Rate{}, f.failWith
+func (f *fakeStore) UpdateRule(_ context.Context, _ int64, code string, in domain.RuleUpdate) (domain.Rule, error) {
+	if err := f.fail(); err != nil {
+		return domain.Rule{}, err
 	}
-	r, ok := f.rates[code]
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	r, ok := f.rules[code]
 	if !ok {
-		return domain.Rate{}, fmt.Errorf("update rate: %w", domain.ErrNotFound)
+		return domain.Rule{}, domain.ErrNotFound
 	}
-	r.Label, r.Unit, r.RatePaise = in.Label, in.Unit, in.RatePaise
-	r.MinQtyMilli, r.StepQtyMilli, r.MaxQtyMilli = in.MinQtyMilli, in.StepQtyMilli, in.MaxQtyMilli
+	r.Title, r.Tier, r.Meaning, r.LeavesOpen = in.Title, in.Tier, in.Meaning, in.LeavesOpen
 	r.Source = domain.SourceUser
-	f.rates[code] = r
+	f.rules[code] = r
 	return r, nil
 }
 
-func (f *fakeStore) SetRateActive(_ context.Context, _ int64, code string, active bool) (domain.Rate, error) {
-	if f.failWith != nil {
-		return domain.Rate{}, f.failWith
+func (f *fakeStore) SetRuleActive(_ context.Context, _ int64, code string, active bool) (domain.Rule, error) {
+	if err := f.fail(); err != nil {
+		return domain.Rule{}, err
 	}
-	r, ok := f.rates[code]
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	r, ok := f.rules[code]
 	if !ok {
-		return domain.Rate{}, fmt.Errorf("set rate active: %w", domain.ErrNotFound)
+		return domain.Rule{}, domain.ErrNotFound
 	}
-	r.Active = active
-	r.Source = domain.SourceUser
-	f.rates[code] = r
+	r.Active, r.Source = active, domain.SourceUser
+	f.rules[code] = r
 	return r, nil
 }
 
 func (f *fakeStore) ListSettings(_ context.Context, _ int64) ([]domain.Setting, error) {
-	if f.failWith != nil {
-		return nil, f.failWith
+	if err := f.fail(); err != nil {
+		return nil, err
 	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	out := []domain.Setting{}
 	for _, s := range f.settings {
 		out = append(out, s)
@@ -122,28 +224,30 @@ func (f *fakeStore) ListSettings(_ context.Context, _ int64) ([]domain.Setting, 
 	return out, nil
 }
 
-func (f *fakeStore) UpdateSetting(_ context.Context, _ int64, key string, valueInt int64) (domain.Setting, error) {
-	if f.failWith != nil {
-		return domain.Setting{}, f.failWith
+func (f *fakeStore) UpdateSetting(_ context.Context, _ int64, key string, value int64) (domain.Setting, error) {
+	if err := f.fail(); err != nil {
+		return domain.Setting{}, err
 	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	s, ok := f.settings[key]
 	if !ok {
-		return domain.Setting{}, fmt.Errorf("update setting: %w", domain.ErrNotFound)
+		return domain.Setting{}, domain.ErrNotFound
 	}
-	s.ValueInt = valueInt
-	s.Source = domain.SourceUser
+	s.ValueInt, s.Source = value, domain.SourceUser
 	f.settings[key] = s
 	return s, nil
 }
 
-func (f *fakeStore) ListJobs(_ context.Context, _ int64, limit int) ([]domain.Job, error) {
-	if f.failWith != nil {
-		return nil, f.failWith
+func (f *fakeStore) ListRuns(_ context.Context, _ int64, limit int) ([]domain.Run, error) {
+	if err := f.fail(); err != nil {
+		return nil, err
 	}
-	out := []domain.Job{}
-	for _, j := range f.jobs {
-		j.Lines = nil
-		out = append(out, j)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := []domain.Run{}
+	for _, r := range f.runs {
+		out = append(out, r)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ID > out[j].ID })
 	if limit > 0 && len(out) > limit {
@@ -152,46 +256,42 @@ func (f *fakeStore) ListJobs(_ context.Context, _ int64, limit int) ([]domain.Jo
 	return out, nil
 }
 
-func (f *fakeStore) GetJob(_ context.Context, _ int64, id int64) (domain.Job, error) {
-	if f.failWith != nil {
-		return domain.Job{}, f.failWith
+func (f *fakeStore) GetRun(_ context.Context, _ int64, id int64) (domain.Run, error) {
+	if err := f.fail(); err != nil {
+		return domain.Run{}, err
 	}
-	j, ok := f.jobs[id]
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	r, ok := f.runs[id]
 	if !ok {
-		return domain.Job{}, fmt.Errorf("get job: %w", domain.ErrNotFound)
+		return domain.Run{}, domain.ErrNotFound
 	}
-	return j, nil
+	return r, nil
 }
 
-func (f *fakeStore) CreateJob(_ context.Context, _ int64, in domain.JobInput, quote domain.Quote) (domain.Job, error) {
-	if f.failWith != nil {
-		return domain.Job{}, f.failWith
+func (f *fakeStore) CreateRun(_ context.Context, _ int64, in domain.RunInput, report domain.Report) (domain.Run, error) {
+	if err := f.fail(); err != nil {
+		return domain.Run{}, err
 	}
-	for _, j := range f.jobs {
-		if j.Reference == in.Reference {
-			return domain.Job{}, fmt.Errorf("create job: %w", domain.ErrDuplicate)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, r := range f.runs {
+		if strings.EqualFold(r.Reference, in.Reference) {
+			return domain.Run{}, domain.ErrDuplicate
 		}
 	}
-	job := domain.Job{
-		ID: f.nextID, Reference: in.Reference, Title: in.Title, Customer: in.Customer,
-		JobDate: in.JobDate, ValidUntil: quote.ValidUntil, Notes: in.Notes,
-		SubtotalPaise: quote.SubtotalPaise, MinimumChargePaise: quote.MinimumChargePaise,
-		MinimumApplied: quote.MinimumApplied, TotalPaise: quote.TotalPaise,
-		Source: domain.SourceUser,
+	if !report.Read() || report.Truncated {
+		return domain.Run{}, errors.New("refusing to save a report that is not the whole story")
 	}
-	for _, l := range quote.Lines {
-		job.Lines = append(job.Lines, domain.JobLine{
-			LineNo: l.LineNo, RateCode: l.RateCode, Description: l.Description, Unit: l.Unit,
-			QuantityMilli: l.QuantityMilli, BilledQuantityMilli: l.BilledQuantityMilli,
-			UnitRatePaise: l.UnitRatePaise, AmountPaise: l.AmountPaise,
-			MinimumApplied: l.MinimumApplied, RoundedUpToStep: l.RoundedUpToStep,
-			ClampedAtMaximum: l.ClampedAtMaximum,
-		})
+	run := domain.Run{
+		ID: f.nextID, Reference: in.Reference, Title: in.Title, Filename: in.Filename,
+		RunDate: in.RunDate, Source: in.Source, DelimiterName: report.DelimiterName,
+		KeyColumn: report.KeyColumnUsed, Page: in.Page, RowCount: report.RowCount,
+		FindingCount: report.Count(), Provenance: domain.SourceUser, Findings: report.Findings,
 	}
-	f.jobs[job.ID] = job
 	f.nextID++
-	return job, nil
+	f.runs[run.ID] = run
+	return run, nil
 }
 
-// errStoreDown stands in for a driver failure.
-var errStoreDown = fmt.Errorf("the database is not reachable")
+var _ domain.Store = (*fakeStore)(nil)

@@ -1,14 +1,30 @@
-// Command server runs the HTTP API and serves the browser interface built into
-// the binary.
+// Command crossread reads one delimited file the way every system that will
+// consume it reads it, and reports the places where two of them disagree.
 //
-// On every start it applies any unapplied migrations, then applies the
-// reference seed, and only then begins listening. A start that cannot migrate
-// or seed exits non-zero rather than serving against a schema it is not sure
-// of.
+// It runs two ways from the same binary and the same corpus:
+//
+//	crossread data.csv [more.csv ...]   read the files and print what diverges
+//	crossread                           serve the interface on localhost
+//
+// Both read the corpus out of the database, so a consumer somebody has retired
+// or re-specified in the interface governs the command line from the next run
+// on.
+//
+// Everything it prints is an aggregate over the file: how many keys merge into
+// another, how many rows a page never serves, how many cells come back as a
+// different number, how many pairs of keys two rules order the other way round.
+// There is no per-value inspector and there is not meant to be one: a single
+// cell has no divergence to report.
+//
+// On every start it applies any unapplied migrations, then applies the reference
+// seed, and only then does anything else. A start that cannot migrate or seed
+// exits non-zero rather than working against a schema it is not sure of.
 //
 // The database is one SQLite file. There is nothing to install and nothing to
 // start: point --db at a path, and if it does not exist yet it is created,
 // migrated and seeded on the first run.
+//
+// Nothing here opens a network connection to anything.
 package main
 
 import (
@@ -17,6 +33,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"io/fs"
 	"log/slog"
 	"net/http"
@@ -30,6 +47,7 @@ import (
 	"time"
 
 	"github.com/Sreenivas-Sadhu-Prabhakara/crossread/backend/api"
+	"github.com/Sreenivas-Sadhu-Prabhakara/crossread/backend/domain"
 	"github.com/Sreenivas-Sadhu-Prabhakara/crossread/backend/store"
 )
 
@@ -51,27 +69,54 @@ const webAssetsDir = "webdist"
 // seed would not parse, so the server says which library it actually has.
 var minSQLiteVersion = [3]int{3, 35, 0}
 
+// Exit codes. The command-line mode follows the convention every other checker
+// a developer already runs follows: nothing found is 0, something found is 1,
+// and something went wrong is 2.
+const (
+	exitClean      = 0
+	exitDivergence = 1
+	exitError      = 2
+)
+
 func main() {
-	if err := run(); err != nil {
-		slog.Error("server stopped", "err", err)
-		os.Exit(1)
-	}
+	os.Exit(run())
 }
 
-func run() error {
+func run() int {
 	var (
 		addr     = flag.String("addr", "127.0.0.1:8080", "address to listen on; localhost by default")
 		dbPath   = flag.String("db", defaultDBPath(), "path to the SQLite database file; it is created if it does not exist")
 		seedMode = flag.String("seed", string(store.SeedNone), "which seeds to apply: none or demo")
+		key      = flag.String("key", "", "the column to treat as the key; the first column by default")
+		sep      = flag.String("separator", "", "the field separator: "+strings.Join(domain.DelimiterNames(), ", ")+"; worked out from the file by default")
+		pageMode = flag.String("page", string(domain.PageOff), "walk the keys as a paginated reader would: "+strings.Join(domain.PageModeNames(), ", "))
+		pageSize = flag.Int("page-size", 0, "keys per page for the walk; the setting in the database by default")
+		sortBy   = flag.String("order-by", "", "the consumer whose ordering rule the ORDER BY uses")
+		cursorBy = flag.String("cursor-under", "", "the consumer whose ordering rule the cursor comparison uses")
+		quiet    = flag.Bool("quiet", false, "print one line per finding and leave out the evidence under it")
 	)
+	flag.Usage = usage
 	flag.Parse()
 
 	if strings.TrimSpace(*dbPath) == "" {
-		return errors.New("no database: pass --db with a path to a SQLite file")
+		slog.Error("no database: pass --db with a path to a SQLite file")
+		return exitError
 	}
 	mode, err := store.ParseSeedMode(*seedMode)
 	if err != nil {
-		return err
+		slog.Error("bad flag", "err", err)
+		return exitError
+	}
+
+	page := domain.PageConfig{
+		Mode:           domain.PageMode(*pageMode),
+		Size:           *pageSize,
+		SortConsumer:   *sortBy,
+		CursorConsumer: *cursorBy,
+	}
+	if errs := domain.ValidateReadOptions(*key, *sep, page); !errs.OK() {
+		slog.Error("bad flag", "err", errs.Error())
+		return exitError
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -80,43 +125,171 @@ func run() error {
 	startCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 
-	db, err := store.Open(startCtx, *dbPath)
+	db, err := open(startCtx, *dbPath, mode)
 	if err != nil {
-		return fmt.Errorf("open database: %w", err)
+		slog.Error("start", "err", err)
+		return exitError
 	}
 	defer db.Close()
 
-	version, err := db.Version(startCtx)
-	if err != nil {
-		return err
-	}
-	slog.Info("database", "path", *dbPath, "engine", "sqlite", "version", version)
-	if err := checkSQLiteVersion(version); err != nil {
-		return err
+	// Files named on the command line put this in reading mode. No files, and
+	// it serves.
+	if files := flag.Args(); len(files) > 0 {
+		code, err := readFiles(ctx, db, os.Stdout, files, *key, *sep, page, !*quiet)
+		if err != nil {
+			slog.Error("read", "err", err)
+			return exitError
+		}
+		return code
 	}
 
-	applied, err := store.Migrate(startCtx, db.DB())
+	if err := serve(ctx, db, *addr); err != nil {
+		slog.Error("server stopped", "err", err)
+		return exitError
+	}
+	return exitClean
+}
+
+func usage() {
+	out := flag.CommandLine.Output()
+	fmt.Fprintf(out, `crossread: read one delimited file the way every system that will consume it
+reads it, and list the places where two of them disagree.
+
+  crossread FILE [FILE ...]   read the files and print what diverges
+  crossread                   serve the interface on localhost
+
+Everything it prints is an aggregate over the file: keys that merge into one
+another, distinct counts that move, pairs of keys two rules order differently,
+and the rows a paginated reader would serve twice or never serve at all. Every
+finding says what it does NOT settle, alongside what it does.
+
+To walk the keys as a paginated reader would, name the two rules separately:
+
+  crossread data.csv --page=split --order-by=ascii_ci --cursor-under=bytes_exact
+
+Exit status: %d when nothing diverged, %d when something did, %d on a failure.
+
+Flags:
+`, exitClean, exitDivergence, exitError)
+	flag.PrintDefaults()
+}
+
+// open connects, migrates and seeds, in that order, and says which SQLite
+// library did it.
+func open(ctx context.Context, dbPath string, mode store.SeedMode) (*store.SQLite, error) {
+	db, err := store.Open(ctx, dbPath)
 	if err != nil {
-		return fmt.Errorf("migrate: %w", err)
+		return nil, fmt.Errorf("open database: %w", err)
+	}
+
+	version, err := db.Version(ctx)
+	if err != nil {
+		db.Close()
+		return nil, err
+	}
+	slog.Info("database", "path", dbPath, "engine", "sqlite", "version", version)
+	if err := checkSQLiteVersion(version); err != nil {
+		db.Close()
+		return nil, err
+	}
+
+	applied, err := store.Migrate(ctx, db.DB())
+	if err != nil {
+		db.Close()
+		return nil, fmt.Errorf("migrate: %w", err)
 	}
 	if len(applied) > 0 {
 		slog.Info("migrations applied", "versions", applied)
 	}
 
-	if err := store.Seed(startCtx, db.DB(), mode); err != nil {
-		return fmt.Errorf("seed: %w", err)
+	if err := store.Seed(ctx, db.DB(), mode); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("seed: %w", err)
 	}
 	if mode == store.SeedDemo {
-		slog.Warn("sample data was applied; every job marked DEMO- is made up")
+		slog.Warn("sample data was applied; every run marked " + domain.SampleReferencePrefix + " is made up")
+	}
+	return db, nil
+}
+
+// readFiles is the command-line mode.
+//
+// It reads each file against the corpus in the database and writes the report.
+// Nothing is saved: a read from the command line is a question, not a record.
+// The exit status is the answer to "did anything come back", which is what a
+// script downstream of this wants to branch on.
+func readFiles(ctx context.Context, db *store.SQLite, out io.Writer, files []string,
+	keyColumn, separator string, page domain.PageConfig, verbose bool) (int, error) {
+
+	consumers, err := db.ListConsumers(ctx, domain.DefaultProfileID, true)
+	if err != nil {
+		return exitError, err
+	}
+	rules, err := db.ListRules(ctx, domain.DefaultProfileID, true)
+	if err != nil {
+		return exitError, err
+	}
+	settings, err := db.ListSettings(ctx, domain.DefaultProfileID)
+	if err != nil {
+		return exitError, err
+	}
+	corpus := domain.NewConsumerSet(consumers)
+	ruleSet := domain.NewRuleSet(rules)
+	read := domain.ReadSettingsFrom(settings)
+	if page.Size < 1 {
+		page.Size = read.PageSize
 	}
 
+	found := 0
+	for _, name := range files {
+		src, readErr := os.ReadFile(name)
+		if readErr != nil {
+			return exitError, fmt.Errorf("read %s: %w", name, readErr)
+		}
+		report := domain.Evaluate(domain.ReadRequest{
+			Filename: name, Source: string(src), KeyColumn: keyColumn,
+			DelimiterName: separator, Page: page,
+		}, corpus, ruleSet, read)
+		if _, err := io.WriteString(out, report.Text(domain.TextOptions{Verbose: verbose})); err != nil {
+			return exitError, err
+		}
+		found += report.Count()
+		if !report.Read() {
+			// A file nothing read is not a file with nothing wrong with it.
+			// Reporting it as one is the worst answer available, so it is an
+			// error status even though there are no findings to show.
+			return exitError, fmt.Errorf("%s was not read: %s", name, whyNotRead(report))
+		}
+	}
+	if found > 0 {
+		return exitDivergence, nil
+	}
+	return exitClean, nil
+}
+
+// whyNotRead puts the reason a file produced no report into one clause.
+func whyNotRead(r domain.Report) string {
+	switch {
+	case r.TooLarge:
+		return fmt.Sprintf("it is %d bytes and the limit is %d", r.SizeBytes, r.LimitBytes)
+	case r.TooManyRows:
+		return fmt.Sprintf("it carries more than the %d rows one run covers", r.RowLimit)
+	case r.Unreadable:
+		return r.UnreadableReason
+	}
+	return "no reason was recorded, which is itself a defect"
+}
+
+// serve runs the HTTP API and the browser interface until the context is
+// cancelled.
+func serve(ctx context.Context, db *store.SQLite, addr string) error {
 	web, err := webHandler()
 	if err != nil {
 		return err
 	}
 
 	srv := &http.Server{
-		Addr:              *addr,
+		Addr:              addr,
 		Handler:           api.NewServer(db, api.WithLogger(slog.Default()), api.WithWebUI(web)),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
@@ -126,7 +299,7 @@ func run() error {
 
 	serveErr := make(chan error, 1)
 	go func() {
-		slog.Info("listening", "addr", *addr)
+		slog.Info("listening", "addr", addr)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			serveErr <- err
 			return
@@ -147,10 +320,10 @@ func run() error {
 	}
 }
 
-// checkSQLiteVersion refuses to run against a library whose SQL this app's
-// files are not valid against. It is checked at start rather than assumed,
-// because the failure it prevents would otherwise arrive as an unreadable parse
-// error in the middle of a seed file.
+// checkSQLiteVersion refuses to run against a library whose SQL this app's files
+// are not valid against. It is checked at start rather than assumed, because the
+// failure it prevents would otherwise arrive as an unreadable parse error in the
+// middle of a seed file.
 func checkSQLiteVersion(version string) error {
 	got, err := parseSQLiteVersion(version)
 	if err != nil {
@@ -190,8 +363,8 @@ func parseSQLiteVersion(version string) ([3]int, error) {
 // ~/.config) on Linux.
 //
 // The name comes from the main module's path rather than from a string typed in
-// here, so a copy of this template carries its own name without anyone having
-// to remember to change it.
+// here, so a copy of this template carries its own name without anyone having to
+// remember to change it.
 func defaultDBPath() string {
 	name := moduleName()
 	dir, err := os.UserConfigDir()
@@ -203,17 +376,17 @@ func defaultDBPath() string {
 	return filepath.Join(dir, name, name+".db")
 }
 
-// moduleName is the last element of the main module's path, or "server" if the
-// binary carries no build information.
+// moduleName is the last element of the main module's path, or "crossread" if
+// the binary carries no build information.
 func moduleName() string {
 	info, ok := debug.ReadBuildInfo()
 	if !ok || info.Main.Path == "" {
-		return "server"
+		return "crossread"
 	}
 	parts := strings.Split(info.Main.Path, "/")
 	last := parts[len(parts)-1]
 	if last == "" {
-		return "server"
+		return "crossread"
 	}
 	return last
 }

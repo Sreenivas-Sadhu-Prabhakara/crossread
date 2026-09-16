@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"testing/fstest"
@@ -21,12 +22,13 @@ import (
 // skipped for want of a server is a test that was not run.
 //
 // backend/domain has no test in it that needs any of this, which is the point
-// of the split: the calculation is tested with no database at all.
+// of the split: the engine is tested with no database at all.
 
-const profileOne = domain.DefaultProfileID
+const (
+	profileOne = domain.DefaultProfileID
+	profileTwo = int64(2)
+)
 
-// freshStore returns a store onto a brand-new, empty database file. Each test
-// gets its own file, so the order tests run in cannot matter.
 func freshStore(t *testing.T) *SQLite {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "test.db")
@@ -42,7 +44,6 @@ func freshStore(t *testing.T) *SQLite {
 	return st
 }
 
-// migrated returns a store with every migration applied and nothing seeded.
 func migrated(t *testing.T) *SQLite {
 	t.Helper()
 	st := freshStore(t)
@@ -52,8 +53,6 @@ func migrated(t *testing.T) *SQLite {
 	return st
 }
 
-// seeded returns a store with every migration applied and the reference seed
-// applied once.
 func seeded(t *testing.T) *SQLite {
 	t.Helper()
 	st := migrated(t)
@@ -63,8 +62,15 @@ func seeded(t *testing.T) *SQLite {
 	return st
 }
 
-// mustDate parses a fixture date and fails the test rather than discarding the
-// error.
+func demoSeeded(t *testing.T) *SQLite {
+	t.Helper()
+	st := migrated(t)
+	if err := Seed(context.Background(), st.DB(), SeedDemo); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	return st
+}
+
 func mustDate(t *testing.T, s string) domain.Date {
 	t.Helper()
 	d, err := domain.ParseDate(s)
@@ -93,9 +99,6 @@ func tableExists(t *testing.T, st *SQLite, name string) bool {
 	return n == 1
 }
 
-// migrationFileCount is how many files db/migrations holds, read from the
-// embedded filesystem rather than hard-coded, so adding a migration does not
-// silently make the test assert the old number.
 func migrationFileCount(t *testing.T) int {
 	t.Helper()
 	files, err := migrationFiles(db.Migrations, db.MigrationsDir)
@@ -108,7 +111,17 @@ func migrationFileCount(t *testing.T) int {
 	return len(files)
 }
 
-// --- the engine ------------------------------------------------------------
+// addSecondProfile gives the database a second tenant, so the isolation tests
+// have somebody to be isolated from.
+func addSecondProfile(t *testing.T, st *SQLite) {
+	t.Helper()
+	if _, err := st.DB().ExecContext(context.Background(),
+		`INSERT INTO profiles (id, name) VALUES (?, 'second')`, profileTwo); err != nil {
+		t.Fatalf("add a second profile: %v", err)
+	}
+}
+
+// --- the engine -------------------------------------------------------------
 
 // The three things SQLite will not do unless asked, each of which silently
 // changes what every other test in this file proves.
@@ -135,8 +148,6 @@ func TestOpen_SetsThePragmasTheSchemaDependsOn(t *testing.T) {
 		t.Fatalf("journal_mode is %q, want \"wal\"", mode)
 	}
 
-	// One connection, so two writers cannot race for SQLite's database-wide
-	// write lock and turn a save into SQLITE_BUSY.
 	if got := st.DB().Stats().MaxOpenConnections; got != 1 {
 		t.Fatalf("MaxOpenConnections is %d, want 1", got)
 	}
@@ -144,8 +155,8 @@ func TestOpen_SetsThePragmasTheSchemaDependsOn(t *testing.T) {
 
 // The reference seed's merge rule is written as ON CONFLICT ... DO UPDATE ...
 // WHERE, which SQLite gained in 3.24.0, and this package uses RETURNING, which
-// arrived in 3.35.0. The version is asserted rather than assumed, and printed,
-// because on an older library the seed would fail to parse at run time.
+// arrived in 3.35.0. Both are exercised against the real schema rather than
+// version-checked: a version string is a claim, and this is the thing itself.
 func TestVersion_IsNewEnoughForTheSQLThisAppShips(t *testing.T) {
 	st := seeded(t)
 	ctx := context.Background()
@@ -165,19 +176,17 @@ func TestVersion_IsNewEnoughForTheSQLThisAppShips(t *testing.T) {
 			"and RETURNING needs 3.35", major, minor, patch)
 	}
 
-	// And both features are exercised against the real schema, not just
-	// version-checked. A version string is a claim; this is the thing itself.
 	if _, err := st.DB().ExecContext(ctx, `
-		INSERT INTO pricing_setting (profile_id, setting_key, label, unit, value_int, source)
+		INSERT INTO read_setting (profile_id, setting_key, label, unit, value_int, source)
 		VALUES (?, 'version_probe', 'Probe', 'count', 1, 'seed')
 		ON CONFLICT (profile_id, setting_key) DO UPDATE
 		   SET value_int = excluded.value_int
-		 WHERE pricing_setting.source = 'seed'`, profileOne); err != nil {
+		 WHERE read_setting.source = 'seed'`, profileOne); err != nil {
 		t.Fatalf("ON CONFLICT ... DO UPDATE ... WHERE is not available: %v", err)
 	}
 	var got int64
 	if err := st.DB().QueryRowContext(ctx,
-		`UPDATE pricing_setting SET value_int = 2
+		`UPDATE read_setting SET value_int = 2
 		  WHERE profile_id = ? AND setting_key = 'version_probe'
 		 RETURNING value_int`, profileOne).Scan(&got); err != nil {
 		t.Fatalf("RETURNING is not available: %v", err)
@@ -187,11 +196,8 @@ func TestVersion_IsNewEnoughForTheSQLThisAppShips(t *testing.T) {
 	}
 }
 
-// --- migrations ------------------------------------------------------------
+// --- migrations -------------------------------------------------------------
 
-// Every constraint test in this file rests on the migrations having applied, so
-// this is the first thing asserted. A constraint test that runs against a
-// database whose migration failed proves nothing.
 func TestMigrate_AppliesToAnEmptyDatabase(t *testing.T) {
 	st := freshStore(t)
 	ctx := context.Background()
@@ -207,10 +213,8 @@ func TestMigrate_AppliesToAnEmptyDatabase(t *testing.T) {
 	if n := countRows(t, st, `SELECT count(*) FROM schema_migrations`); n != int64(want) {
 		t.Fatalf("schema_migrations holds %d rows, want %d", n, want)
 	}
-
-	// Every table the app needs exists, and the profile every foreign key
-	// points at is there.
-	for _, table := range []string{"profiles", "rate_card", "pricing_setting", "jobs", "job_lines"} {
+	for _, table := range []string{"profiles", "consumer", "divergence_rule",
+		"read_setting", "read_report", "read_finding"} {
 		if !tableExists(t, st, table) {
 			t.Fatalf("table %s was not created", table)
 		}
@@ -218,10 +222,9 @@ func TestMigrate_AppliesToAnEmptyDatabase(t *testing.T) {
 	if n := countRows(t, st, `SELECT count(*) FROM profiles WHERE id = 1 AND name = 'default'`); n != 1 {
 		t.Fatal("migration 0001 did not create the default profile")
 	}
-
 	// Schema only: the migration seeds nothing but that one profile.
-	if n := countRows(t, st, `SELECT count(*) FROM rate_card`); n != 0 {
-		t.Fatalf("migrations inserted %d rate_card rows; reference data belongs in db/seed", n)
+	if n := countRows(t, st, `SELECT count(*) FROM consumer`); n != 0 {
+		t.Fatalf("migrations inserted %d consumer rows; the corpus belongs in db/seed", n)
 	}
 }
 
@@ -229,52 +232,41 @@ func TestMigrate_IsIdempotent(t *testing.T) {
 	st := migrated(t)
 	ctx := context.Background()
 
-	type ledgerRow struct {
-		version   string
-		appliedAt string
-	}
-	read := func() []ledgerRow {
-		rows, err := st.DB().QueryContext(ctx, `SELECT version, applied_at FROM schema_migrations ORDER BY version`)
-		if err != nil {
-			t.Fatalf("read ledger: %v", err)
-		}
-		defer rows.Close()
-		var out []ledgerRow
-		for rows.Next() {
-			var r ledgerRow
-			if err := rows.Scan(&r.version, &r.appliedAt); err != nil {
-				t.Fatalf("scan ledger: %v", err)
-			}
-			out = append(out, r)
-		}
-		if err := rows.Err(); err != nil {
-			t.Fatalf("read ledger: %v", err)
-		}
-		return out
-	}
-
-	before := read()
+	before := ledger(t, st)
 	applied, err := Migrate(ctx, st.DB())
 	if err != nil {
 		t.Fatalf("second migrate: %v", err)
 	}
 	if len(applied) != 0 {
-		t.Fatalf("second run applied %v, want nothing", applied)
+		t.Fatalf("the second run applied %v", applied)
 	}
-	after := read()
-	if len(before) != len(after) {
-		t.Fatalf("ledger went from %d rows to %d", len(before), len(after))
-	}
-	for i := range before {
-		if before[i] != after[i] {
-			t.Fatalf("ledger row %d changed: %+v -> %+v", i, before[i], after[i])
-		}
+	if after := ledger(t, st); strings.Join(after, "|") != strings.Join(before, "|") {
+		t.Fatalf("the ledger changed:\n  %v\n  %v", before, after)
 	}
 }
 
-// A migration that fails must leave nothing behind: not a partial object, not a
-// ledger row. One transaction per file is what guarantees it, and SQLite honours
-// it for schema changes as well as for rows.
+func ledger(t *testing.T, st *SQLite) []string {
+	t.Helper()
+	rows, err := st.DB().QueryContext(context.Background(),
+		`SELECT version || '@' || applied_at FROM schema_migrations ORDER BY version`)
+	if err != nil {
+		t.Fatalf("read ledger: %v", err)
+	}
+	defer rows.Close()
+	out := []string{}
+	for rows.Next() {
+		var s string
+		if err := rows.Scan(&s); err != nil {
+			t.Fatalf("scan ledger: %v", err)
+		}
+		out = append(out, s)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("read ledger: %v", err)
+	}
+	return out
+}
+
 func TestMigrate_FailingFileLeavesNothingBehind(t *testing.T) {
 	st := migrated(t)
 	ctx := context.Background()
@@ -311,21 +303,15 @@ func TestMigrate_RejectsMisnamedAndDuplicateFiles(t *testing.T) {
 		name string
 		fsys fstest.MapFS
 	}{
-		{
-			"a file with no version prefix",
-			fstest.MapFS{"migrations/add_index.sql": &fstest.MapFile{Data: []byte("SELECT 1;")}},
-		},
-		{
-			"a version prefix that is not four digits",
-			fstest.MapFS{"migrations/2_init.sql": &fstest.MapFile{Data: []byte("SELECT 1;")}},
-		},
-		{
-			"two files sharing a version",
+		{"a file with no version prefix",
+			fstest.MapFS{"migrations/add_index.sql": &fstest.MapFile{Data: []byte("SELECT 1;")}}},
+		{"a version prefix that is not four digits",
+			fstest.MapFS{"migrations/2_init.sql": &fstest.MapFile{Data: []byte("SELECT 1;")}}},
+		{"two files sharing a version",
 			fstest.MapFS{
 				"migrations/0002_one.sql": &fstest.MapFile{Data: []byte("SELECT 1;")},
 				"migrations/0002_two.sql": &fstest.MapFile{Data: []byte("SELECT 1;")},
-			},
-		},
+			}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -336,468 +322,487 @@ func TestMigrate_RejectsMisnamedAndDuplicateFiles(t *testing.T) {
 	}
 }
 
-// --- the reference seed ----------------------------------------------------
+// --- the reference seed -----------------------------------------------------
 
 func TestReferenceSeed_IsIdempotent(t *testing.T) {
 	st := seeded(t)
 	ctx := context.Background()
 
 	// Compare values row by row, not just counts: a seed that quietly rewrote a
-	// value would keep the count identical.
-	type snapshot struct {
-		key  string
-		text string
-	}
-	read := func(query string) []snapshot {
-		rows, err := st.DB().QueryContext(ctx, query)
-		if err != nil {
-			t.Fatalf("snapshot: %v", err)
-		}
-		defer rows.Close()
-		var out []snapshot
-		for rows.Next() {
-			var s snapshot
-			if err := rows.Scan(&s.key, &s.text); err != nil {
-				t.Fatalf("snapshot scan: %v", err)
-			}
-			out = append(out, s)
-		}
-		if err := rows.Err(); err != nil {
-			t.Fatalf("snapshot: %v", err)
-		}
-		return out
-	}
-
-	const rateSQL = `SELECT code,
-	                        label || '|' || unit || '|' || rate_paise || '|' || min_qty_milli || '|' ||
-	                        step_qty_milli || '|' || max_qty_milli || '|' || active || '|' || source || '|' ||
-	                        updated_at
-	                   FROM rate_card ORDER BY code`
-	const settingSQL = `SELECT setting_key,
-	                           label || '|' || unit || '|' || value_int || '|' || source || '|' || updated_at
-	                      FROM pricing_setting ORDER BY setting_key`
-
-	ratesBefore, settingsBefore := read(rateSQL), read(settingSQL)
-	if len(ratesBefore) == 0 || len(settingsBefore) == 0 {
-		t.Fatal("the reference seed produced no rows; it is supposed to be the app's onboarding")
-	}
-
+	// value on every start would pass a count.
+	before := snapshot(t, st)
 	if err := Seed(ctx, st.DB(), SeedNone); err != nil {
 		t.Fatalf("second seed: %v", err)
 	}
-
-	ratesAfter, settingsAfter := read(rateSQL), read(settingSQL)
-	if len(ratesBefore) != len(ratesAfter) || len(settingsBefore) != len(settingsAfter) {
-		t.Fatalf("row counts changed: rates %d->%d, settings %d->%d",
-			len(ratesBefore), len(ratesAfter), len(settingsBefore), len(settingsAfter))
+	after := snapshot(t, st)
+	if before != after {
+		t.Fatalf("re-applying the reference seed changed something:\n%s\n---\n%s", before, after)
 	}
-	for i := range ratesBefore {
-		if ratesBefore[i] != ratesAfter[i] {
-			t.Errorf("rate %s changed on re-seed:\n before %s\n  after %s",
-				ratesBefore[i].key, ratesBefore[i].text, ratesAfter[i].text)
-		}
+	if n := countRows(t, st, `SELECT count(*) FROM consumer WHERE source = 'seed'`); n < 6 {
+		t.Fatalf("the corpus carries %d seeded consumers", n)
 	}
-	for i := range settingsBefore {
-		if settingsBefore[i] != settingsAfter[i] {
-			t.Errorf("setting %s changed on re-seed:\n before %s\n  after %s",
-				settingsBefore[i].key, settingsBefore[i].text, settingsAfter[i].text)
-		}
-	}
-
-	// Every seeded row is marked as the shipped default until somebody edits it.
-	if n := countRows(t, st, `SELECT count(*) FROM rate_card WHERE source <> 'seed'`); n != 0 {
-		t.Fatalf("%d freshly seeded rate rows are not marked 'seed'", n)
+	if n := countRows(t, st, `SELECT count(*) FROM divergence_rule WHERE source = 'seed'`); n < 16 {
+		t.Fatalf("the corpus carries %d seeded rules", n)
 	}
 }
 
-// The merge rule, in one test.
-//
-// A shipped default must reach a shopkeeper who never touched that row, and
-// must never overwrite one who deliberately changed it. Both halves are
-// asserted in the same run: if only the first were checked, the test would pass
-// just as well on a seed that does nothing at all.
+func snapshot(t *testing.T, st *SQLite) string {
+	t.Helper()
+	var b strings.Builder
+	for _, q := range []string{
+		`SELECT code || '|' || label || '|' || value_regime || '|' || identity_regime || '|' ||
+		        order_regime || '|' || fixture_id || '|' || captured_by || '|' || basis || '|' ||
+		        active || '|' || source FROM consumer ORDER BY code`,
+		`SELECT code || '|' || title || '|' || tier || '|' || meaning || '|' || leaves_open || '|' ||
+		        active || '|' || source FROM divergence_rule ORDER BY code`,
+		`SELECT setting_key || '|' || label || '|' || unit || '|' || value_int || '|' || source
+		   FROM read_setting ORDER BY setting_key`,
+	} {
+		rows, err := st.DB().QueryContext(context.Background(), q)
+		if err != nil {
+			t.Fatalf("snapshot: %v", err)
+		}
+		for rows.Next() {
+			var s string
+			if err := rows.Scan(&s); err != nil {
+				rows.Close()
+				t.Fatalf("snapshot: %v", err)
+			}
+			b.WriteString(s)
+			b.WriteString("\n")
+		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			t.Fatalf("snapshot: %v", err)
+		}
+		rows.Close()
+	}
+	return b.String()
+}
+
+// TestReferenceSeed_ProvenanceMerge is the whole of the merge rule, in one
+// test: a row somebody edited is untouchable, and a row nobody edited is
+// brought up to date.
 func TestReferenceSeed_ProvenanceMerge(t *testing.T) {
 	st := seeded(t)
 	ctx := context.Background()
 
-	const edited = "labour_hour"
-	const untouched = "material_sheet"
-
-	before, err := st.GetRate(ctx, profileOne, edited)
-	if err != nil {
-		t.Fatalf("get %s: %v", edited, err)
-	}
-	if before.Source != domain.SourceSeed {
-		t.Fatalf("%s starts as %q, want %q", edited, before.Source, domain.SourceSeed)
-	}
-
-	// The shopkeeper changes a rate. Any write through the store flips the row
-	// to the user's, permanently.
-	userRate := before.RatePaise + 8888
-	afterEdit, err := st.UpdateRate(ctx, profileOne, edited, domain.RateUpdate{
-		Label: before.Label, Unit: before.Unit, RatePaise: userRate,
-		MinQtyMilli: before.MinQtyMilli, StepQtyMilli: before.StepQtyMilli, MaxQtyMilli: before.MaxQtyMilli,
+	// One row edited through the app, which sets source = 'user'.
+	edited, err := st.UpdateConsumer(ctx, profileOne, "sig15", domain.ConsumerUpdate{
+		Label: "My own name for it", Value: domain.ValueSig15,
+		Identity: domain.IdentityValue, Order: domain.OrderValue,
+		FixtureID: "fixture_sig15.json", CapturedBy: "mine", Basis: "my own words",
 	})
 	if err != nil {
-		t.Fatalf("update %s: %v", edited, err)
+		t.Fatalf("update: %v", err)
 	}
-	if afterEdit.Source != domain.SourceUser {
-		t.Fatalf("after a write %s is %q, want %q", edited, afterEdit.Source, domain.SourceUser)
+	if edited.Source != domain.SourceUser {
+		t.Fatalf("a write through the app left the row as %q", edited.Source)
 	}
 
-	// A sibling row is left as the shopkeeper found it, but its shipped value is
-	// changed underneath, standing in for a new version of the app arriving with
-	// a better default. Its source stays 'seed', because nobody edited it.
-	shipped, err := st.GetRate(ctx, profileOne, untouched)
-	if err != nil {
-		t.Fatalf("get %s: %v", untouched, err)
-	}
+	// And one row changed BEHIND the app's back, left at source = 'seed', so
+	// the check below cannot pass by the seed being a no-op.
 	if _, err := st.DB().ExecContext(ctx,
-		`UPDATE rate_card SET rate_paise = ? WHERE profile_id = ? AND code = ?`,
-		shipped.RatePaise-4321, profileOne, untouched); err != nil {
-		t.Fatalf("stale the untouched row: %v", err)
+		`UPDATE consumer SET label = 'stale' WHERE profile_id = ? AND code = 'int64'`,
+		profileOne); err != nil {
+		t.Fatalf("make a stale row: %v", err)
 	}
 
 	if err := Seed(ctx, st.DB(), SeedNone); err != nil {
 		t.Fatalf("re-seed: %v", err)
 	}
 
-	// The shopkeeper's figure survived, and is still theirs.
-	gotEdited, err := st.GetRate(ctx, profileOne, edited)
+	after, err := st.GetConsumer(ctx, profileOne, "sig15")
 	if err != nil {
-		t.Fatalf("get %s: %v", edited, err)
+		t.Fatal(err)
 	}
-	if gotEdited.RatePaise != userRate {
-		t.Errorf("the re-seed overwrote an edited row: %s is %d, want %d",
-			edited, gotEdited.RatePaise, userRate)
+	if after.Label != "My own name for it" || after.Basis != "my own words" {
+		t.Fatalf("the reference seed overwrote an edited row: %+v", after)
 	}
-	if gotEdited.Source != domain.SourceUser {
-		t.Errorf("the re-seed reset provenance: %s is %q, want %q",
-			edited, gotEdited.Source, domain.SourceUser)
+	if after.Source != domain.SourceUser {
+		t.Fatalf("the edited row's provenance changed to %q", after.Source)
 	}
 
-	// The untouched row did get the shipped value, so this test cannot pass by
-	// the seed being a no-op.
-	gotUntouched, err := st.GetRate(ctx, profileOne, untouched)
+	stale, err := st.GetConsumer(ctx, profileOne, "int64")
 	if err != nil {
-		t.Fatalf("get %s: %v", untouched, err)
+		t.Fatal(err)
 	}
-	if gotUntouched.RatePaise != shipped.RatePaise {
-		t.Errorf("the re-seed did not update an untouched row: %s is %d, want %d",
-			untouched, gotUntouched.RatePaise, shipped.RatePaise)
+	if stale.Label == "stale" {
+		t.Fatal("an untouched default was not brought up to date, so the check above proves nothing")
 	}
-	if gotUntouched.Source != domain.SourceSeed {
-		t.Errorf("%s is %q, want %q", untouched, gotUntouched.Source, domain.SourceSeed)
+	if stale.Source != domain.SourceSeed {
+		t.Fatalf("an untouched default's provenance changed to %q", stale.Source)
 	}
 }
 
-// A setting the shopkeeper changed is protected by the same rule.
-func TestReferenceSeed_ProtectsAnEditedSetting(t *testing.T) {
+func TestReferenceSeed_ProtectsAnEditedRuleAndAnEditedSetting(t *testing.T) {
 	st := seeded(t)
 	ctx := context.Background()
 
-	updated, err := st.UpdateSetting(ctx, profileOne, domain.SettingMinimumJobChargePaise, 77777)
-	if err != nil {
+	if _, err := st.UpdateRule(ctx, profileOne, domain.RuleOrderDiscordant, domain.RuleUpdate{
+		Title: "My own wording", Tier: domain.TierFile,
+		Meaning: "what it means to me", LeavesOpen: "what it leaves to me",
+	}); err != nil {
+		t.Fatalf("update rule: %v", err)
+	}
+	if _, err := st.UpdateSetting(ctx, profileOne, domain.SettingExampleKeys, 9); err != nil {
 		t.Fatalf("update setting: %v", err)
 	}
-	if updated.Source != domain.SourceUser {
-		t.Fatalf("after a write the setting is %q, want %q", updated.Source, domain.SourceUser)
-	}
-
 	if err := Seed(ctx, st.DB(), SeedNone); err != nil {
 		t.Fatalf("re-seed: %v", err)
 	}
 
+	rule, err := st.GetRule(ctx, profileOne, domain.RuleOrderDiscordant)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rule.Title != "My own wording" || rule.Tier != domain.TierFile {
+		t.Fatalf("an edited rule was overwritten: %+v", rule)
+	}
 	settings, err := st.ListSettings(ctx, profileOne)
 	if err != nil {
-		t.Fatalf("list settings: %v", err)
+		t.Fatal(err)
 	}
 	for _, s := range settings {
-		if s.Key != domain.SettingMinimumJobChargePaise {
-			continue
+		if s.Key == domain.SettingExampleKeys && s.ValueInt != 9 {
+			t.Fatalf("an edited setting was overwritten, it reads %d", s.ValueInt)
 		}
-		if s.ValueInt != 77777 || s.Source != domain.SourceUser {
-			t.Fatalf("the re-seed overwrote an edited setting: %+v", s)
-		}
-		return
 	}
-	t.Fatalf("%s is missing from the settings table", domain.SettingMinimumJobChargePaise)
 }
 
-// A retired reference row stays retired. Deletion is a retirement here for
-// exactly this reason: a deleted row would be resurrected by the next seed.
-func TestReferenceSeed_DoesNotRestoreARetiredRate(t *testing.T) {
+// TestReferenceSeed_DoesNotRestoreARetiredRow: retiring is how a corpus row is
+// taken out of use, and a seed that switched it back on would make retiring
+// pointless.
+func TestReferenceSeed_DoesNotRestoreARetiredRow(t *testing.T) {
 	st := seeded(t)
 	ctx := context.Background()
 
-	if _, err := st.SetRateActive(ctx, profileOne, "delivery_local", false); err != nil {
+	if _, err := st.SetConsumerActive(ctx, profileOne, "ieee754", false); err != nil {
 		t.Fatalf("retire: %v", err)
+	}
+	if _, err := st.SetRuleActive(ctx, profileOne, domain.RuleKeyMerge, false); err != nil {
+		t.Fatalf("retire rule: %v", err)
 	}
 	if err := Seed(ctx, st.DB(), SeedNone); err != nil {
 		t.Fatalf("re-seed: %v", err)
 	}
 
-	r, err := st.GetRate(ctx, profileOne, "delivery_local")
+	c, err := st.GetConsumer(ctx, profileOne, "ieee754")
 	if err != nil {
-		t.Fatalf("get: %v", err)
+		t.Fatal(err)
+	}
+	if c.Active {
+		t.Fatal("the reference seed switched a retired consumer back on")
+	}
+	r, err := st.GetRule(ctx, profileOne, domain.RuleKeyMerge)
+	if err != nil {
+		t.Fatal(err)
 	}
 	if r.Active {
-		t.Fatal("the re-seed brought a retired rate back")
+		t.Fatal("the reference seed switched a retired rule back on")
 	}
 
-	active, err := st.ListRates(ctx, profileOne, false)
+	// And a retired row is out of the list the engine is given.
+	active, err := st.ListConsumers(ctx, profileOne, false)
 	if err != nil {
-		t.Fatalf("list: %v", err)
+		t.Fatal(err)
 	}
-	for _, x := range active {
-		if x.Code == "delivery_local" {
-			t.Fatal("a retired rate is still listed as active")
+	for _, c := range active {
+		if c.Code == "ieee754" {
+			t.Fatal("a retired consumer is still in the active list")
 		}
-	}
-	all, err := st.ListRates(ctx, profileOne, true)
-	if err != nil {
-		t.Fatalf("list all: %v", err)
-	}
-	if len(all) != len(active)+1 {
-		t.Fatalf("listing with retired rows gave %d, active gave %d", len(all), len(active))
 	}
 }
 
-// --- the demo seed ---------------------------------------------------------
+// TestReferenceSeed_EveryShippedConsumerIsVerified: the word "verified" on a
+// row means a fixture stands behind it, and every row this app ships has one.
+func TestReferenceSeed_EveryShippedConsumerIsVerified(t *testing.T) {
+	st := seeded(t)
+	consumers, err := st.ListConsumers(context.Background(), profileOne, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(consumers) != 6 {
+		t.Fatalf("the corpus ships %d consumers; the cap on the menu is six", len(consumers))
+	}
+	for _, c := range consumers {
+		if !c.Verified() {
+			t.Errorf("%s ships without a fixture", c.Code)
+		}
+		if !c.Computable() {
+			t.Errorf("%s names a regime this build has no engine for: %s/%s/%s",
+				c.Code, c.Value, c.Identity, c.Order)
+		}
+		if c.CapturedBy == "" {
+			t.Errorf("%s does not say which engines its fixture was captured with", c.Code)
+		}
+		if c.Basis == "" {
+			t.Errorf("%s does not state its reading rule", c.Code)
+		}
+	}
+}
+
+// --- the demo seed ----------------------------------------------------------
 
 func TestDemoSeed_IsOptIn(t *testing.T) {
-	st := migrated(t)
-	ctx := context.Background()
-
-	if err := Seed(ctx, st.DB(), SeedNone); err != nil {
-		t.Fatalf("seed none: %v", err)
+	plain := seeded(t)
+	if n := countRows(t, plain, `SELECT count(*) FROM read_report`); n != 0 {
+		t.Fatalf("%d sample runs arrived without --seed=demo", n)
 	}
-	if n := countRows(t, st, `SELECT count(*) FROM jobs`); n != 0 {
-		t.Fatalf("%d demo jobs appeared without --seed=demo", n)
-	}
-	if n := countRows(t, st, `SELECT count(*) FROM job_lines`); n != 0 {
-		t.Fatalf("%d demo job lines appeared without --seed=demo", n)
-	}
-	if n := countRows(t, st, `SELECT count(*) FROM rate_card`); n == 0 {
-		t.Fatal("the reference seed did not run")
+	if n := countRows(t, plain, `SELECT count(*) FROM read_finding`); n != 0 {
+		t.Fatalf("%d sample findings arrived without --seed=demo", n)
 	}
 
-	if err := Seed(ctx, st.DB(), SeedDemo); err != nil {
-		t.Fatalf("seed demo: %v", err)
+	withDemo := demoSeeded(t)
+	if n := countRows(t, withDemo, `SELECT count(*) FROM read_report`); n < 3 {
+		t.Fatalf("--seed=demo left %d sample runs", n)
 	}
-	jobs := countRows(t, st, `SELECT count(*) FROM jobs`)
-	lines := countRows(t, st, `SELECT count(*) FROM job_lines`)
-	if jobs == 0 || lines == 0 {
-		t.Fatalf("--seed=demo produced %d jobs and %d lines", jobs, lines)
-	}
-
-	// Demo rows stand for the shopkeeper's own entries, so they must not
-	// masquerade as shipped defaults.
-	if n := countRows(t, st, `SELECT count(*) FROM jobs WHERE source <> 'user'`); n != 0 {
-		t.Fatalf("%d demo jobs are marked as seed data", n)
-	}
-	// They are also self-evidently fictional.
-	if n := countRows(t, st, `SELECT count(*) FROM jobs WHERE reference NOT LIKE 'DEMO-%'`); n != 0 {
-		t.Fatalf("%d demo jobs are not labelled as samples", n)
-	}
-
-	// Applying it again changes nothing.
-	if err := Seed(ctx, st.DB(), SeedDemo); err != nil {
-		t.Fatalf("second seed demo: %v", err)
-	}
-	if got := countRows(t, st, `SELECT count(*) FROM jobs`); got != jobs {
-		t.Fatalf("re-running the demo seed took jobs from %d to %d", jobs, got)
-	}
-	if got := countRows(t, st, `SELECT count(*) FROM job_lines`); got != lines {
-		t.Fatalf("re-running the demo seed took job lines from %d to %d", lines, got)
+	if n := countRows(t, withDemo, `SELECT count(*) FROM read_finding`); n < 1 {
+		t.Fatal("--seed=demo left no sample findings")
 	}
 }
 
-// The totals db/seed/demo.sql stores are the ones backend/domain computes from
-// the same inputs. If either side is edited without the other, this goes red.
-func TestDemoSeed_TotalsMatchTheCalculation(t *testing.T) {
-	st := migrated(t)
-	ctx := context.Background()
-	if err := Seed(ctx, st.DB(), SeedDemo); err != nil {
-		t.Fatalf("seed demo: %v", err)
+// TestDemoSeed_EverySampleIsMarkedAsOne: the marker the interface keys its
+// SAMPLE banner off has to be on every made-up row, and a real run must not be
+// able to wear it.
+func TestDemoSeed_EverySampleIsMarkedAsOne(t *testing.T) {
+	st := demoSeeded(t)
+	runs, err := st.ListRuns(context.Background(), profileOne, 0)
+	if err != nil {
+		t.Fatal(err)
 	}
+	if len(runs) == 0 {
+		t.Fatal("no sample runs")
+	}
+	for _, r := range runs {
+		if !r.IsSample() {
+			t.Errorf("the sample run %q does not carry the marker", r.Reference)
+		}
+		if r.Provenance != domain.SourceUser {
+			t.Errorf("the sample run %q is marked %q; a sample stands for somebody's own file",
+				r.Reference, r.Provenance)
+		}
+	}
+	// The other half: a real run cannot be given the marker.
+	errs := domain.RunInput{
+		Reference: domain.SampleReferencePrefix + "9999", Title: "mine",
+		Filename: "mine.csv", RunDate: mustDate(t, "2026-03-01"), Source: "id\n1\n2\n",
+	}.Validate()
+	if _, taken := errs["reference"]; !taken {
+		t.Fatal("a real run can be saved under the sample marker, so the marker means nothing")
+	}
+}
 
+// TestDemoSeed_FindingsAreRederivedFromTheStoredBytes is what keeps the sample
+// honest.
+//
+// Every finding in db/seed/demo.sql is re-derived here by running the real
+// engine over the bytes stored beside it, through the real corpus. If the
+// engine changes and db/seed/demo.sql is not written again, this goes red
+// rather than the sample quietly becoming a fiction about what the app does.
+func TestDemoSeed_FindingsAreRederivedFromTheStoredBytes(t *testing.T) {
+	st := demoSeeded(t)
+	ctx := context.Background()
+
+	consumers, err := st.ListConsumers(ctx, profileOne, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rules, err := st.ListRules(ctx, profileOne, true)
+	if err != nil {
+		t.Fatal(err)
+	}
 	settings, err := st.ListSettings(ctx, profileOne)
 	if err != nil {
-		t.Fatalf("list settings: %v", err)
+		t.Fatal(err)
 	}
-	pricing := domain.PricingSettingsFrom(settings)
+	corpus := domain.NewConsumerSet(consumers)
+	ruleSet := domain.NewRuleSet(rules)
+	read := domain.ReadSettingsFrom(settings)
 
-	jobs, err := st.ListJobs(ctx, profileOne, 0)
+	summaries, err := st.ListRuns(ctx, profileOne, 0)
 	if err != nil {
-		t.Fatalf("list jobs: %v", err)
+		t.Fatal(err)
 	}
-	if len(jobs) == 0 {
-		t.Fatal("the demo seed produced no jobs")
-	}
-
-	for _, listed := range jobs {
-		job, err := st.GetJob(ctx, profileOne, listed.ID)
+	checked := 0
+	for _, summary := range summaries {
+		run, err := st.GetRun(ctx, profileOne, summary.ID)
 		if err != nil {
-			t.Fatalf("get job %d: %v", listed.ID, err)
+			t.Fatalf("read %s: %v", summary.Reference, err)
 		}
-		lines := make([]domain.QuoteLineInput, 0, len(job.Lines))
-		for _, l := range job.Lines {
-			r, err := st.GetRate(ctx, profileOne, l.RateCode)
-			if err != nil {
-				t.Fatalf("get rate %s: %v", l.RateCode, err)
+		fresh := domain.Evaluate(domain.ReadRequest{
+			Filename: run.Filename, Source: run.Source, KeyColumn: run.KeyColumn,
+			DelimiterName: run.DelimiterName, Page: run.Page,
+		}, corpus, ruleSet, read)
+
+		if fresh.RowCount != run.RowCount {
+			t.Errorf("%s: the stored file has %d rows and the sample says %d",
+				run.Reference, fresh.RowCount, run.RowCount)
+		}
+		if fresh.Count() != run.FindingCount || fresh.Count() != len(run.Findings) {
+			t.Fatalf("%s: the engine finds %d, the sample says %d and stores %d",
+				run.Reference, fresh.Count(), run.FindingCount, len(run.Findings))
+		}
+		for i, want := range fresh.Findings {
+			got := run.Findings[i]
+			if got.RuleCode != want.RuleCode || got.Line != want.Line || got.Row != want.Row ||
+				got.Detail != want.Detail || got.ConsumerCode != want.ConsumerCode ||
+				got.AffectedRows != want.AffectedRows || got.Evidence != want.Evidence {
+				t.Errorf("%s finding %d:\n  stored: %+v\n  engine: %+v", run.Reference, i+1, got, want)
 			}
-			lines = append(lines, domain.QuoteLineInput{
-				Rate: r, Description: l.Description, QuantityMilli: l.QuantityMilli,
-			})
+			checked++
 		}
-		q := domain.PriceJob(domain.QuoteInput{JobDate: job.JobDate, Settings: pricing, Lines: lines})
-		if !q.OK {
-			t.Fatalf("%s: the calculation gives no price (%s)", job.Reference, q.Note)
+	}
+	if checked == 0 {
+		t.Fatal("no sample finding was re-derived, so this test proves nothing")
+	}
+	t.Logf("re-derived %d sample findings over %d sample runs", checked, len(summaries))
+}
+
+// TestDemoSeed_CarriesACleanSample: one of the samples has to break nothing, or
+// the interface has never shown what "nothing diverged" looks like.
+func TestDemoSeed_CarriesACleanSample(t *testing.T) {
+	st := demoSeeded(t)
+	runs, err := st.ListRuns(context.Background(), profileOne, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	clean := 0
+	for _, r := range runs {
+		if r.FindingCount == 0 {
+			clean++
 		}
-		if q.SubtotalPaise != job.SubtotalPaise {
-			t.Errorf("%s: stored subtotal %d, calculated %d", job.Reference, job.SubtotalPaise, q.SubtotalPaise)
-		}
-		if q.TotalPaise != job.TotalPaise {
-			t.Errorf("%s: stored total %d, calculated %d", job.Reference, job.TotalPaise, q.TotalPaise)
-		}
-		if q.MinimumApplied != job.MinimumApplied {
-			t.Errorf("%s: stored minimumApplied %v, calculated %v", job.Reference, job.MinimumApplied, q.MinimumApplied)
-		}
-		if q.ValidUntil != job.ValidUntil {
-			t.Errorf("%s: stored validUntil %s, calculated %s", job.Reference, job.ValidUntil, q.ValidUntil)
-		}
-		for i, l := range job.Lines {
-			if q.Lines[i].AmountPaise != l.AmountPaise {
-				t.Errorf("%s line %d: stored amount %d, calculated %d",
-					job.Reference, l.LineNo, l.AmountPaise, q.Lines[i].AmountPaise)
-			}
-			if q.Lines[i].BilledQuantityMilli != l.BilledQuantityMilli {
-				t.Errorf("%s line %d: stored billed quantity %d, calculated %d",
-					job.Reference, l.LineNo, l.BilledQuantityMilli, q.Lines[i].BilledQuantityMilli)
-			}
-			if q.Lines[i].RoundedUpToStep != l.RoundedUpToStep {
-				t.Errorf("%s line %d: stored roundedUpToStep %v, calculated %v",
-					job.Reference, l.LineNo, l.RoundedUpToStep, q.Lines[i].RoundedUpToStep)
-			}
-		}
+	}
+	if clean == 0 {
+		t.Fatal("every sample run has findings in it")
 	}
 }
 
-// --- the store -------------------------------------------------------------
+// --- saved runs -------------------------------------------------------------
 
-func TestStore_CreateAndReadBackAJob(t *testing.T) {
-	st := seeded(t)
+func sampleReport(t *testing.T, st *SQLite, source, key string) domain.Report {
+	t.Helper()
 	ctx := context.Background()
-
-	labour, err := st.GetRate(ctx, profileOne, "labour_hour")
+	consumers, err := st.ListConsumers(ctx, profileOne, true)
 	if err != nil {
-		t.Fatalf("get rate: %v", err)
+		t.Fatal(err)
 	}
-	jobDate, err := domain.ParseDate("2026-03-02")
+	rules, err := st.ListRules(ctx, profileOne, true)
 	if err != nil {
 		t.Fatal(err)
 	}
 	settings, err := st.ListSettings(ctx, profileOne)
 	if err != nil {
-		t.Fatalf("list settings: %v", err)
+		t.Fatal(err)
 	}
-
-	in := domain.JobInput{
-		Reference: "JOB-0007", Title: "A gate", Customer: "A customer", JobDate: jobDate,
-		Lines: []domain.JobLineInput{{RateCode: labour.Code, Description: "Fitting", QuantityMilli: 2200}},
-	}
-	if errs := in.Validate(); !errs.OK() {
-		t.Fatalf("fixture is invalid: %v", errs)
-	}
-	quote := domain.PriceJob(domain.QuoteInput{
-		JobDate:  jobDate,
-		Settings: domain.PricingSettingsFrom(settings),
-		Lines:    []domain.QuoteLineInput{{Rate: labour, Description: "Fitting", QuantityMilli: 2200}},
-	})
-
-	saved, err := st.CreateJob(ctx, profileOne, in, quote)
-	if err != nil {
-		t.Fatalf("create job: %v", err)
-	}
-	if saved.ID == 0 {
-		t.Fatal("no id was assigned")
-	}
-	if saved.Source != domain.SourceUser {
-		t.Fatalf("a saved job is %q, want %q", saved.Source, domain.SourceUser)
-	}
-
-	got, err := st.GetJob(ctx, profileOne, saved.ID)
-	if err != nil {
-		t.Fatalf("get job: %v", err)
-	}
-	if got.Reference != in.Reference || got.JobDate != jobDate {
-		t.Fatalf("round trip lost the job: %+v", got)
-	}
-	if got.TotalPaise != quote.TotalPaise || got.SubtotalPaise != quote.SubtotalPaise {
-		t.Fatalf("round trip lost the totals: stored %d/%d, quoted %d/%d",
-			got.SubtotalPaise, got.TotalPaise, quote.SubtotalPaise, quote.TotalPaise)
-	}
-	if len(got.Lines) != 1 {
-		t.Fatalf("got %d lines, want 1", len(got.Lines))
-	}
-	line := got.Lines[0]
-	if line.BilledQuantityMilli != 2500 || !line.RoundedUpToStep {
-		t.Fatalf("the quantity adjustment was not stored: %+v", line)
-	}
-	if line.UnitRatePaise != labour.RatePaise {
-		t.Fatalf("the line did not snapshot the rate: %d, want %d", line.UnitRatePaise, labour.RatePaise)
-	}
-
-	// The snapshot is the point: editing the rate card afterwards must not move
-	// a price the customer has already been given.
-	if _, err := st.UpdateRate(ctx, profileOne, labour.Code, domain.RateUpdate{
-		Label: labour.Label, Unit: labour.Unit, RatePaise: labour.RatePaise * 2,
-		MinQtyMilli: labour.MinQtyMilli, StepQtyMilli: labour.StepQtyMilli, MaxQtyMilli: labour.MaxQtyMilli,
-	}); err != nil {
-		t.Fatalf("update rate: %v", err)
-	}
-	after, err := st.GetJob(ctx, profileOne, saved.ID)
-	if err != nil {
-		t.Fatalf("get job: %v", err)
-	}
-	if after.TotalPaise != got.TotalPaise {
-		t.Fatalf("a rate-card edit moved a quoted price: %d -> %d", got.TotalPaise, after.TotalPaise)
-	}
+	return domain.Evaluate(domain.ReadRequest{Filename: "mine.csv", Source: source, KeyColumn: key},
+		domain.NewConsumerSet(consumers), domain.NewRuleSet(rules), domain.ReadSettingsFrom(settings))
 }
 
-func TestStore_DuplicateJobReferenceIsRejected(t *testing.T) {
+func TestStore_SaveAndReadBackARun(t *testing.T) {
 	st := seeded(t)
 	ctx := context.Background()
 
-	labour, err := st.GetRate(ctx, profileOne, "labour_hour")
+	source := "id,amount\r\n9007199254740993,1.005\r\n9007199254740992,2\r\n7,3\r\n"
+	report := sampleReport(t, st, source, "id")
+	if report.Count() == 0 {
+		t.Fatal("the fixture produced no findings, so saving it proves nothing")
+	}
+
+	in := domain.RunInput{
+		Reference: "RUN-0001", Title: "Monday's export", Filename: "mine.csv",
+		RunDate: mustDate(t, "2026-03-02"), Source: source, KeyColumn: "id",
+	}
+	saved, err := st.CreateRun(ctx, profileOne, in, report)
+	if err != nil {
+		t.Fatalf("save: %v", err)
+	}
+	if saved.ID == 0 || saved.FindingCount != report.Count() {
+		t.Fatalf("saved %+v", saved)
+	}
+
+	back, err := st.GetRun(ctx, profileOne, saved.ID)
+	if err != nil {
+		t.Fatalf("read back: %v", err)
+	}
+	if back.Source != source {
+		t.Error("the file was not stored verbatim")
+	}
+	if back.RunDate.String() != "2026-03-02" {
+		t.Errorf("the date came back as %s", back.RunDate)
+	}
+	if len(back.Findings) != report.Count() {
+		t.Fatalf("%d findings came back, %d were saved", len(back.Findings), report.Count())
+	}
+	for i, want := range report.Findings {
+		got := back.Findings[i]
+		if got.RuleCode != want.RuleCode || got.Detail != want.Detail ||
+			got.RuleTitle != want.RuleTitle || got.LeavesOpen != want.LeavesOpen ||
+			got.Tier != want.Tier || got.Line != want.Line {
+			t.Fatalf("finding %d came back as %+v, was %+v", i+1, got, want)
+		}
+	}
+
+	// A saved run keeps the words it was produced under: editing the corpus
+	// afterwards changes what the NEXT run says, never what an old one said.
+	if _, err := st.UpdateRule(ctx, profileOne, back.Findings[0].RuleCode, domain.RuleUpdate{
+		Title: "Rewritten afterwards", Tier: domain.TierFile,
+		Meaning: "changed", LeavesOpen: "changed",
+	}); err != nil {
+		t.Fatalf("edit the corpus: %v", err)
+	}
+	again, err := st.GetRun(ctx, profileOne, saved.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	jobDate := mustDate(t, "2026-03-02")
-	in := domain.JobInput{Reference: "JOB-0001", Title: "One", JobDate: jobDate,
-		Lines: []domain.JobLineInput{{RateCode: labour.Code, QuantityMilli: 1000}}}
-	quote := domain.PriceJob(domain.QuoteInput{JobDate: jobDate,
-		Lines: []domain.QuoteLineInput{{Rate: labour, QuantityMilli: 1000}}})
-
-	if _, err := st.CreateJob(ctx, profileOne, in, quote); err != nil {
-		t.Fatalf("first create: %v", err)
-	}
-	_, err = st.CreateJob(ctx, profileOne, in, quote)
-	if !errors.Is(err, domain.ErrDuplicate) {
-		t.Fatalf("second create gave %v, want ErrDuplicate", err)
+	if again.Findings[0].RuleTitle == "Rewritten afterwards" {
+		t.Fatal("editing a rule rewrote a report somebody had already acted on")
 	}
 }
 
-func TestStore_RefusesToSaveAJobWithNoPrice(t *testing.T) {
+func TestStore_DuplicateReferenceIsRejected(t *testing.T) {
 	st := seeded(t)
 	ctx := context.Background()
+	source := "id\n1\n2\n"
+	report := sampleReport(t, st, source, "id")
+	in := domain.RunInput{Reference: "RUN-0001", Title: "One", Filename: "a.csv",
+		RunDate: mustDate(t, "2026-03-02"), Source: source, KeyColumn: "id"}
 
-	jobDate := mustDate(t, "2026-03-02")
-	in := domain.JobInput{Reference: "JOB-EMPTY", Title: "Nothing", JobDate: jobDate}
-	quote := domain.PriceJob(domain.QuoteInput{JobDate: jobDate})
-	if _, err := st.CreateJob(ctx, profileOne, in, quote); err == nil {
-		t.Fatal("a job with no price was saved")
+	if _, err := st.CreateRun(ctx, profileOne, in, report); err != nil {
+		t.Fatalf("first save: %v", err)
+	}
+	_, err := st.CreateRun(ctx, profileOne, in, report)
+	if !errors.Is(err, domain.ErrDuplicate) {
+		t.Fatalf("the second save gave %v, want ErrDuplicate", err)
+	}
+}
+
+// TestStore_RefusesToSaveAReportThatIsNotTheWholeStory walks every branch that
+// refuses a save. A half report saved as a whole one is the defect this guards.
+func TestStore_RefusesToSaveAReportThatIsNotTheWholeStory(t *testing.T) {
+	st := seeded(t)
+	ctx := context.Background()
+	in := domain.RunInput{Reference: "RUN-0009", Title: "One", Filename: "a.csv",
+		RunDate: mustDate(t, "2026-03-02"), Source: "id\n1\n2\n", KeyColumn: "id"}
+
+	cases := []struct {
+		name   string
+		report domain.Report
+	}{
+		{"a file that was too large to read", domain.Report{TooLarge: true}},
+		{"a file with more rows than one run covers", domain.Report{TooManyRows: true}},
+		{"a file that is not a delimited table", domain.Report{Unreadable: true}},
+		{"a list cut at the findings limit", domain.Report{Truncated: true, TruncatedAt: 2}},
+		{"a finding from a consumer with no fixture", domain.Report{
+			Findings: []domain.Finding{{RuleCode: "CR-KEY-MERGE", ConsumerCode: "guessed", InRollup: false}},
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := st.CreateRun(ctx, profileOne, in, tc.report); err == nil {
+				t.Fatal("it was saved")
+			}
+		})
 	}
 }
 
@@ -805,167 +810,169 @@ func TestStore_MissingRowsAreNotFound(t *testing.T) {
 	st := seeded(t)
 	ctx := context.Background()
 
-	if _, err := st.GetRate(ctx, profileOne, "no_such_rate"); !errors.Is(err, domain.ErrNotFound) {
-		t.Errorf("GetRate gave %v, want ErrNotFound", err)
+	if _, err := st.GetConsumer(ctx, profileOne, "nope"); !errors.Is(err, domain.ErrNotFound) {
+		t.Errorf("GetConsumer gave %v", err)
 	}
-	if _, err := st.GetJob(ctx, profileOne, 987654); !errors.Is(err, domain.ErrNotFound) {
-		t.Errorf("GetJob gave %v, want ErrNotFound", err)
+	if _, err := st.GetRule(ctx, profileOne, "nope"); !errors.Is(err, domain.ErrNotFound) {
+		t.Errorf("GetRule gave %v", err)
 	}
-	if _, err := st.UpdateSetting(ctx, profileOne, "no_such_setting", 1); !errors.Is(err, domain.ErrNotFound) {
-		t.Errorf("UpdateSetting gave %v, want ErrNotFound", err)
+	if _, err := st.GetRun(ctx, profileOne, 4242); !errors.Is(err, domain.ErrNotFound) {
+		t.Errorf("GetRun gave %v", err)
 	}
-	if _, err := st.UpdateRate(ctx, profileOne, "no_such_rate", domain.RateUpdate{
-		Label: "x", Unit: "u", RatePaise: 1, MinQtyMilli: 0, StepQtyMilli: 1000, MaxQtyMilli: 1000,
-	}); !errors.Is(err, domain.ErrNotFound) {
-		t.Errorf("UpdateRate gave %v, want ErrNotFound", err)
+	if _, err := st.UpdateSetting(ctx, profileOne, "nope", 5); !errors.Is(err, domain.ErrNotFound) {
+		t.Errorf("UpdateSetting gave %v", err)
 	}
 }
 
-// The store stores a date as text and reads it back through the domain's strict
-// parser, so a value the column's GLOB check would let through still cannot
-// become a Date. The column check is a shape check; 2026-13-01 has the right
-// shape and is not a date.
+// TestStore_AStoredDateThatIsNotADateIsAnError: a run dated 0001-01-01 because
+// the text was unreadable is a wrong figure shown as a fact.
 func TestStore_AStoredDateThatIsNotADateIsAnError(t *testing.T) {
 	st := seeded(t)
 	ctx := context.Background()
-
-	if _, err := st.DB().ExecContext(ctx, `
-		INSERT INTO jobs (profile_id, reference, title, customer, job_date, valid_until, notes,
-		                  subtotal_paise, minimum_charge_paise, minimum_applied, total_paise, source)
-		VALUES (?, 'JOB-BAD-DATE', 'Shaped like a date', '', '2026-13-01', '2026-13-02', '',
-		        1000, 0, 0, 1000, 'user')`, profileOne); err != nil {
-		t.Fatalf("the GLOB shape check rejected 2026-13-01, so this test cannot say anything "+
-			"about the domain: %v", err)
+	source := "id\n1\n2\n"
+	report := sampleReport(t, st, source, "id")
+	saved, err := st.CreateRun(ctx, profileOne, domain.RunInput{
+		Reference: "RUN-0002", Title: "One", Filename: "a.csv",
+		RunDate: mustDate(t, "2026-03-02"), Source: source, KeyColumn: "id"}, report)
+	if err != nil {
+		t.Fatalf("save: %v", err)
 	}
 
-	var id int64
-	if err := st.DB().QueryRowContext(ctx,
-		`SELECT id FROM jobs WHERE profile_id = ? AND reference = 'JOB-BAD-DATE'`, profileOne).Scan(&id); err != nil {
-		t.Fatalf("read the row back: %v", err)
+	// The column's GLOB check is a shape check, so 2026-13-01 passes it. The
+	// semantic rule is the domain's, and this is where the two meet.
+	if _, err := st.DB().ExecContext(ctx,
+		`UPDATE read_report SET run_date = '2026-13-01' WHERE profile_id = ? AND id = ?`,
+		profileOne, saved.ID); err != nil {
+		t.Fatalf("plant a bad date: %v", err)
 	}
-	if _, err := st.GetJob(ctx, profileOne, id); err == nil {
-		t.Fatal("a job dated 2026-13-01 was read back as a valid date; a shape check is not a semantic rule")
-	}
-}
-
-// --- tenancy ---------------------------------------------------------------
-
-const profileTwo int64 = 2
-
-func addSecondProfile(t *testing.T, st *SQLite) {
-	t.Helper()
-	if _, err := st.DB().ExecContext(context.Background(),
-		`INSERT INTO profiles (id, name) VALUES (?, 'second')`, profileTwo); err != nil {
-		t.Fatalf("create the second profile: %v", err)
+	if _, err := st.GetRun(ctx, profileOne, saved.ID); err == nil {
+		t.Fatal("a stored month of 13 was read back as a date")
 	}
 }
+
+// --- tenancy ----------------------------------------------------------------
 
 func TestStore_ProfileIsolationOnReads(t *testing.T) {
 	st := seeded(t)
 	ctx := context.Background()
 	addSecondProfile(t, st)
 
-	labour, err := st.GetRate(ctx, profileOne, "labour_hour")
+	source := "id\n1\n2\n"
+	report := sampleReport(t, st, source, "id")
+	saved, err := st.CreateRun(ctx, profileOne, domain.RunInput{
+		Reference: "RUN-0003", Title: "One", Filename: "a.csv",
+		RunDate: mustDate(t, "2026-03-02"), Source: source, KeyColumn: "id"}, report)
+	if err != nil {
+		t.Fatalf("save: %v", err)
+	}
+
+	// The second profile cannot see it, and is told it is not there rather than
+	// that it is forbidden.
+	if _, err := st.GetRun(ctx, profileTwo, saved.ID); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("the second profile read another profile's run: %v", err)
+	}
+	runs, err := st.ListRuns(ctx, profileTwo, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	jobDate := mustDate(t, "2026-03-02")
-	in := domain.JobInput{Reference: "JOB-0001", Title: "One", JobDate: jobDate,
-		Lines: []domain.JobLineInput{{RateCode: labour.Code, QuantityMilli: 1000}}}
-	quote := domain.PriceJob(domain.QuoteInput{JobDate: jobDate,
-		Lines: []domain.QuoteLineInput{{Rate: labour, QuantityMilli: 1000}}})
-	saved, err := st.CreateJob(ctx, profileOne, in, quote)
+	if len(runs) != 0 {
+		t.Fatalf("the second profile can list %d of the first profile's runs", len(runs))
+	}
+	consumers, err := st.ListConsumers(ctx, profileTwo, true)
 	if err != nil {
-		t.Fatalf("create: %v", err)
+		t.Fatal(err)
 	}
-
-	jobs, err := st.ListJobs(ctx, profileTwo, 0)
-	if err != nil {
-		t.Fatalf("list for the second profile: %v", err)
+	if len(consumers) != 0 {
+		t.Fatalf("the second profile can see %d of the first profile's consumers", len(consumers))
 	}
-	if len(jobs) != 0 {
-		t.Fatalf("the second profile can see %d of the first profile's jobs", len(jobs))
-	}
-	if _, err := st.GetJob(ctx, profileTwo, saved.ID); !errors.Is(err, domain.ErrNotFound) {
-		t.Fatalf("the second profile read the first profile's job (%v)", err)
-	}
-
-	rates, err := st.ListRates(ctx, profileTwo, true)
-	if err != nil {
-		t.Fatalf("list rates for the second profile: %v", err)
-	}
-	if len(rates) != 0 {
-		t.Fatalf("the second profile can see %d of the first profile's rates", len(rates))
-	}
-	if _, err := st.UpdateRate(ctx, profileTwo, "labour_hour", domain.RateUpdate{
-		Label: "hijacked", Unit: "hour", RatePaise: 1, MinQtyMilli: 0, StepQtyMilli: 500, MaxQtyMilli: 1000,
+	if _, err := st.UpdateConsumer(ctx, profileTwo, "int64", domain.ConsumerUpdate{
+		Label: "theirs", Value: domain.ValueInt64, Identity: domain.IdentityValue,
+		Order: domain.OrderValue, Basis: "theirs",
 	}); !errors.Is(err, domain.ErrNotFound) {
-		t.Fatalf("the second profile wrote to the first profile's rate (%v)", err)
-	}
-	stillMine, err := st.GetRate(ctx, profileOne, "labour_hour")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if stillMine.Label == "hijacked" {
-		t.Fatal("a cross-profile update went through")
+		t.Fatalf("the second profile edited the first profile's consumer: %v", err)
 	}
 }
 
-// A single-column REFERENCES parent(id) does not enforce tenancy: a child row
-// for one profile can point at another profile's parent. The composite foreign
-// key is what stops it, and the read-side isolation test above does not catch
-// it, so this must-fail insert is asserted directly.
-//
-// In SQLite it also rests on PRAGMA foreign_keys being ON, which is why
-// TestOpen_SetsThePragmasTheSchemaDependsOn exists: with the default OFF this
-// insert would be accepted and this test would go green with nothing enforced.
+// TestStore_CrossTenantInsertMustFail: a single-column REFERENCES parent(id)
+// does not enforce tenancy, and the read-side isolation test above does not
+// catch it. This is the must-fail case.
 func TestStore_CrossTenantInsertMustFail(t *testing.T) {
 	st := seeded(t)
 	ctx := context.Background()
 	addSecondProfile(t, st)
 
-	labour, err := st.GetRate(ctx, profileOne, "labour_hour")
+	source := "id\n1\n2\n"
+	report := sampleReport(t, st, source, "id")
+	first, err := st.CreateRun(ctx, profileOne, domain.RunInput{
+		Reference: "RUN-0004", Title: "One", Filename: "a.csv",
+		RunDate: mustDate(t, "2026-03-02"), Source: source, KeyColumn: "id"}, report)
 	if err != nil {
-		t.Fatal(err)
-	}
-	jobDate := mustDate(t, "2026-03-02")
-	in := domain.JobInput{Reference: "JOB-0001", Title: "One", JobDate: jobDate,
-		Lines: []domain.JobLineInput{{RateCode: labour.Code, QuantityMilli: 1000}}}
-	quote := domain.PriceJob(domain.QuoteInput{JobDate: jobDate,
-		Lines: []domain.QuoteLineInput{{Rate: labour, QuantityMilli: 1000}}})
-	firstJob, err := st.CreateJob(ctx, profileOne, in, quote)
-	if err != nil {
-		t.Fatalf("create: %v", err)
+		t.Fatalf("save: %v", err)
 	}
 
-	// Give the second profile its own rate with the same code, so the rate
-	// reference is satisfiable and the only thing left to reject the insert is
-	// the composite key on the job.
+	// Give the second profile its own rule and consumer with the same codes, so
+	// those references are satisfiable and the only thing left to reject the
+	// insert is the composite key on the report.
 	if _, err := st.DB().ExecContext(ctx, `
-		INSERT INTO rate_card (profile_id, code, label, unit, rate_paise,
-		                       min_qty_milli, step_qty_milli, max_qty_milli, source)
-		VALUES (?, 'labour_hour', 'Labour', 'hour', 25000, 1000, 500, 12000, 'user')`,
-		profileTwo); err != nil {
-		t.Fatalf("give the second profile a rate: %v", err)
+		INSERT INTO divergence_rule (profile_id, code, title, tier, meaning, leaves_open, source)
+		VALUES (?, 'CR-KEY-MERGE', 'theirs', 1, 'theirs', 'theirs', 'user')`, profileTwo); err != nil {
+		t.Fatalf("give the second profile a rule: %v", err)
 	}
 
 	_, err = st.DB().ExecContext(ctx, `
-		INSERT INTO job_lines (profile_id, job_id, line_no, rate_code, description, unit,
-		                       quantity_milli, billed_quantity_milli, unit_rate_paise, amount_paise)
-		VALUES (?, ?, 1, 'labour_hour', 'stolen', 'hour', 1000, 1000, 25000, 25000)`,
-		profileTwo, firstJob.ID)
+		INSERT INTO read_finding (profile_id, report_id, finding_no, rule_code, row_no, line_no, tier)
+		VALUES (?, ?, 1, 'CR-KEY-MERGE', 1, 2, 1)`, profileTwo, first.ID)
 	if err == nil {
-		t.Fatal("a job line for one profile was attached to another profile's job")
+		t.Fatal("a finding for one profile was attached to another profile's run")
 	}
 
 	// The same insert for the right profile is accepted, so the test above is
 	// not passing for some unrelated reason.
 	if _, err := st.DB().ExecContext(ctx, `
-		INSERT INTO job_lines (profile_id, job_id, line_no, rate_code, description, unit,
-		                       quantity_milli, billed_quantity_milli, unit_rate_paise, amount_paise)
-		VALUES (?, ?, 2, 'labour_hour', 'mine', 'hour', 1000, 1000, 25000, 25000)`,
-		profileOne, firstJob.ID); err != nil {
+		INSERT INTO read_finding (profile_id, report_id, finding_no, rule_code, row_no, line_no, tier)
+		VALUES (?, ?, 99, 'CR-KEY-MERGE', 1, 2, 1)`, profileOne, first.ID); err != nil {
 		t.Fatalf("the same insert for the owning profile was rejected: %v", err)
+	}
+}
+
+// TestStore_ANameCanStillBeRenamedAfterAnInstallHasUsedIt: the foreign keys
+// onto the two corpus codes cascade an update, so a later version can rename or
+// withdraw a shipped default on a database somebody has already saved runs to.
+func TestStore_ANameCanStillBeRenamedAfterAnInstallHasUsedIt(t *testing.T) {
+	st := demoSeeded(t)
+	ctx := context.Background()
+
+	before := countRows(t, st,
+		`SELECT count(*) FROM read_finding WHERE profile_id = ? AND rule_code = 'CR-KEY-MERGE'`, profileOne)
+	if before == 0 {
+		t.Fatal("the demo seed saves no finding under that rule, so the rename proves nothing")
+	}
+	if _, err := st.DB().ExecContext(ctx,
+		`UPDATE divergence_rule SET code = 'CR-KEY-MERGE-V2' WHERE profile_id = ? AND code = 'CR-KEY-MERGE'`,
+		profileOne); err != nil {
+		t.Fatalf("rename a shipped rule on a database that has used it: %v", err)
+	}
+	after := countRows(t, st,
+		`SELECT count(*) FROM read_finding WHERE profile_id = ? AND rule_code = 'CR-KEY-MERGE-V2'`, profileOne)
+	if after != before {
+		t.Fatalf("%d of %d saved findings followed the rename", after, before)
+	}
+
+	// And the same for a consumer code.
+	usedBy := countRows(t, st,
+		`SELECT count(*) FROM read_finding WHERE profile_id = ? AND consumer_code = 'ieee754'`, profileOne)
+	if usedBy == 0 {
+		t.Fatal("the demo seed saves no finding naming that consumer")
+	}
+	if _, err := st.DB().ExecContext(ctx,
+		`UPDATE consumer SET code = 'ieee754_v2' WHERE profile_id = ? AND code = 'ieee754'`,
+		profileOne); err != nil {
+		t.Fatalf("rename a shipped consumer: %v", err)
+	}
+	if n := countRows(t, st,
+		`SELECT count(*) FROM read_finding WHERE profile_id = ? AND consumer_code = 'ieee754_v2'`,
+		profileOne); n != usedBy {
+		t.Fatalf("%d of %d saved findings followed the consumer rename", n, usedBy)
 	}
 }
 
@@ -1009,17 +1016,7 @@ func TestMigrate_TwoConnectionsAgainstOneFreshFileApplyItOnce(t *testing.T) {
 		}
 		ran += len(applied[i])
 	}
-	if t.Failed() {
-		return
-	}
-	// Every migration ran exactly once across all of them.
-	var rows int
-	if err := stores[0].DB().QueryRowContext(context.Background(),
-		`SELECT count(*) FROM schema_migrations`).Scan(&rows); err != nil {
-		t.Fatalf("count schema_migrations: %v", err)
-	}
-	if ran != rows {
-		t.Errorf("%d migration(s) reported as applied across %d connections, but "+
-			"schema_migrations holds %d row(s)", ran, n, rows)
+	if ran != migrationFileCount(t) {
+		t.Fatalf("%d migrations were applied in all, want %d", ran, migrationFileCount(t))
 	}
 }

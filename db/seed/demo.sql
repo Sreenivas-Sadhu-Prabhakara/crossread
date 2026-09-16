@@ -1,89 +1,367 @@
--- Demo seed: sample jobs so a first run, a screenshot and the explainer's
--- worked example have something to show.
+-- Demo seed: three made-up files and the reports this build produced for them,
+-- so a first run, a screenshot and the explainer's worked example have
+-- something to show.
 --
 -- Applied ONLY when the server is started with --seed=demo, after the reference
 -- seed. With no --seed=demo these tables stay empty.
 --
--- Every row is self-evidently fictional: the references start with DEMO- and
--- the customer names say so. The UI shows a SAMPLE banner while any of these
--- rows are present. A demo row presented as real is a false claim.
+-- Every row is self-evidently fictional: the references start with DEMO-, the
+-- titles say so, the names in the files are not names of anybody, and the
+-- interface shows a SAMPLE marker while any of these rows are present. A demo
+-- row presented as real is a false claim.
 --
--- These rows are source = 'user'. They stand for the shopkeeper's own entries,
--- not for shipped defaults, so the reference seed must never treat them as its
--- own.
+-- These rows are source = 'user'. They stand for somebody's own files, not for
+-- shipped defaults, so the reference seed never treats them as its own.
 --
--- The stored totals are the pricing calculation's output for these inputs, so
--- the seed and backend/domain agree by construction:
+-- NOT TYPED OUT BY HAND. This file is written by
 --
---   DEMO-0001  3.000 sheet x 1200.00        =  3600.00
---              4.500 hour  x  250.00        =  1125.00
---             18.000 ft    x   40.00        =   720.00
---                                    subtotal  5445.00  -> total 5445.00
---   DEMO-0002  1.000 hour  x  250.00        =   250.00
---                                    subtotal   250.00  -> minimum charge 500.00
---   DEMO-0003  2.200 hour billed as 2.500   =   625.00   (rounded up to the 0.5 step)
---              1.000 trip  x  300.00        =   300.00
---                                    subtotal   925.00  -> total  925.00
+--     go run ./backend/cmd/demoseed > db/seed/demo.sql
+--
+-- which runs the real engine over the three files below through the real
+-- corpus. TestDemoSeed_FindingsAreRederivedFromTheStoredBytes in
+-- backend/store re-derives every finding here from the bytes stored beside it
+-- on every test run: if the engine changes and this file is not written again,
+-- the suite goes red rather than the sample quietly becoming a fiction about
+-- what the app does.
+--
+-- The file text is written as its lines joined with char(13) || char(10), so
+-- that the CRLF terminators are in the data and cannot be rewritten by an
+-- editor tidying up this file.
+--
+-- The title and the sentence about what a finding does not settle are joined
+-- from divergence_rule rather than written out, so a sample report and the
+-- corpus cannot say two different things about the same rule.
 
-INSERT INTO jobs (profile_id, reference, title, customer, job_date, valid_until, notes,
-                  subtotal_paise, minimum_charge_paise, minimum_applied, total_paise, source)
-VALUES (1, 'DEMO-0001', 'Sample job: three-line quote', 'Demo Customer A (sample data)',
-        '2026-01-06', '2026-02-05', 'Sample data, not a real job.',
-        544500, 50000, 0, 544500, 'user')
+INSERT INTO read_report (profile_id, reference, title, filename, run_date, source_text,
+                         delimiter_name, key_column, page_size, page_mode,
+                         sort_consumer, cursor_consumer, row_count, finding_count, source)
+VALUES (1, 'DEMO-0001', 'Sample: an order export whose ids are too long for a double', 'sample-orders.csv', '2026-02-03',
+        'order_id,customer,amount' || char(13) || char(10) ||
+       '9007199254740993,Sample Trading,1.005' || char(13) || char(10) ||
+       '9007199254740992,SAMPLE TRADING,2.675' || char(13) || char(10) ||
+       '1000000000000000001,Made Up Supplies,10.00' || char(13) || char(10) ||
+       '1000000000000000002,made up supplies,0.1' || char(13) || char(10) ||
+       '7,Not A Real Firm,0.2' || char(13) || char(10),
+        'comma', 'order_id', 100, 'off', '', '', 5, 19, 'user')
 ON CONFLICT (profile_id, reference) DO NOTHING;
 
-INSERT INTO job_lines (profile_id, job_id, line_no, rate_code, description, unit,
-                       quantity_milli, billed_quantity_milli, unit_rate_paise, amount_paise,
-                       minimum_applied, rounded_up_to_step, clamped_at_maximum)
-SELECT 1, j.id, 1, 'material_sheet', 'Sample line', 'sheet', 3000, 3000, 120000, 360000, 0, 0, 0
-  FROM jobs j WHERE j.profile_id = 1 AND j.reference = 'DEMO-0001'
-ON CONFLICT (profile_id, job_id, line_no) DO NOTHING;
+INSERT INTO read_finding (profile_id, report_id, finding_no, rule_code, consumer_code,
+                          other_consumer, row_no, line_no, column_name, tier,
+                          affected_rows, detail, evidence, rule_title, leaves_open)
+SELECT 1, r.id, 1, 'CR-KEY-DISTINCT-DROP', 'ieee754', '', 0, 0, 'order_id', 1, 4,
+       'counting distinct "order_id" gives 5 byte for byte and 3 under "ieee754" — 2 fewer, 2 of them keys that merged into another and 0 keys it cannot read',
+       'the same query run twice against two readers returns two counts; neither of them is wrong about its own reader',
+       dr.title, dr.leaves_open
+  FROM read_report r, divergence_rule dr
+ WHERE r.profile_id = 1 AND r.reference = 'DEMO-0001'
+   AND dr.profile_id = 1 AND dr.code = 'CR-KEY-DISTINCT-DROP'
+ON CONFLICT (profile_id, report_id, finding_no) DO NOTHING;
 
-INSERT INTO job_lines (profile_id, job_id, line_no, rate_code, description, unit,
-                       quantity_milli, billed_quantity_milli, unit_rate_paise, amount_paise,
-                       minimum_applied, rounded_up_to_step, clamped_at_maximum)
-SELECT 1, j.id, 2, 'labour_hour', 'Sample line', 'hour', 4500, 4500, 25000, 112500, 0, 0, 0
-  FROM jobs j WHERE j.profile_id = 1 AND j.reference = 'DEMO-0001'
-ON CONFLICT (profile_id, job_id, line_no) DO NOTHING;
+INSERT INTO read_finding (profile_id, report_id, finding_no, rule_code, consumer_code,
+                          other_consumer, row_no, line_no, column_name, tier,
+                          affected_rows, detail, evidence, rule_title, leaves_open)
+SELECT 1, r.id, 2, 'CR-KEY-DISTINCT-DROP', 'sig15', '', 0, 0, 'order_id', 1, 4,
+       'counting distinct "order_id" gives 5 byte for byte and 3 under "sig15" — 2 fewer, 2 of them keys that merged into another and 0 keys it cannot read',
+       'the same query run twice against two readers returns two counts; neither of them is wrong about its own reader',
+       dr.title, dr.leaves_open
+  FROM read_report r, divergence_rule dr
+ WHERE r.profile_id = 1 AND r.reference = 'DEMO-0001'
+   AND dr.profile_id = 1 AND dr.code = 'CR-KEY-DISTINCT-DROP'
+ON CONFLICT (profile_id, report_id, finding_no) DO NOTHING;
 
-INSERT INTO job_lines (profile_id, job_id, line_no, rate_code, description, unit,
-                       quantity_milli, billed_quantity_milli, unit_rate_paise, amount_paise,
-                       minimum_applied, rounded_up_to_step, clamped_at_maximum)
-SELECT 1, j.id, 3, 'edge_finish_ft', 'Sample line', 'running ft', 18000, 18000, 4000, 72000, 0, 0, 0
-  FROM jobs j WHERE j.profile_id = 1 AND j.reference = 'DEMO-0001'
-ON CONFLICT (profile_id, job_id, line_no) DO NOTHING;
+INSERT INTO read_finding (profile_id, report_id, finding_no, rule_code, consumer_code,
+                          other_consumer, row_no, line_no, column_name, tier,
+                          affected_rows, detail, evidence, rule_title, leaves_open)
+SELECT 1, r.id, 3, 'CR-KEY-MERGE', 'ieee754', '', 1, 2, 'order_id', 1, 4,
+       'under "ieee754", 4 distinct keys collapse into 2 keys, so 4 rows end up sharing a key with a row that had a different one in the file',
+       'row 1 (line 2): "9007199254740993" ×1 + "9007199254740992" ×1 become one key over 2 rows
+row 3 (line 4): "1000000000000000001" ×1 + "1000000000000000002" ×1 become one key over 2 rows',
+       dr.title, dr.leaves_open
+  FROM read_report r, divergence_rule dr
+ WHERE r.profile_id = 1 AND r.reference = 'DEMO-0001'
+   AND dr.profile_id = 1 AND dr.code = 'CR-KEY-MERGE'
+ON CONFLICT (profile_id, report_id, finding_no) DO NOTHING;
 
-INSERT INTO jobs (profile_id, reference, title, customer, job_date, valid_until, notes,
-                  subtotal_paise, minimum_charge_paise, minimum_applied, total_paise, source)
-VALUES (1, 'DEMO-0002', 'Sample job: under the minimum charge', 'Demo Customer B (sample data)',
-        '2026-01-09', '2026-02-08', 'Sample data, not a real job.',
-        25000, 50000, 1, 50000, 'user')
+INSERT INTO read_finding (profile_id, report_id, finding_no, rule_code, consumer_code,
+                          other_consumer, row_no, line_no, column_name, tier,
+                          affected_rows, detail, evidence, rule_title, leaves_open)
+SELECT 1, r.id, 4, 'CR-KEY-MERGE', 'sig15', '', 1, 2, 'order_id', 1, 4,
+       'under "sig15", 4 distinct keys collapse into 2 keys, so 4 rows end up sharing a key with a row that had a different one in the file',
+       'row 1 (line 2): "9007199254740993" ×1 + "9007199254740992" ×1 become one key over 2 rows
+row 3 (line 4): "1000000000000000001" ×1 + "1000000000000000002" ×1 become one key over 2 rows',
+       dr.title, dr.leaves_open
+  FROM read_report r, divergence_rule dr
+ WHERE r.profile_id = 1 AND r.reference = 'DEMO-0001'
+   AND dr.profile_id = 1 AND dr.code = 'CR-KEY-MERGE'
+ON CONFLICT (profile_id, report_id, finding_no) DO NOTHING;
+
+INSERT INTO read_finding (profile_id, report_id, finding_no, rule_code, consumer_code,
+                          other_consumer, row_no, line_no, column_name, tier,
+                          affected_rows, detail, evidence, rule_title, leaves_open)
+SELECT 1, r.id, 5, 'CR-KEY-DISTINCT-DROP', 'numeric2', '', 0, 0, 'order_id', 1, 2,
+       'counting distinct "order_id" gives 5 byte for byte and 3 under "numeric2" — 2 fewer, 0 of them keys that merged into another and 2 keys it cannot read',
+       'the same query run twice against two readers returns two counts; neither of them is wrong about its own reader',
+       dr.title, dr.leaves_open
+  FROM read_report r, divergence_rule dr
+ WHERE r.profile_id = 1 AND r.reference = 'DEMO-0001'
+   AND dr.profile_id = 1 AND dr.code = 'CR-KEY-DISTINCT-DROP'
+ON CONFLICT (profile_id, report_id, finding_no) DO NOTHING;
+
+INSERT INTO read_finding (profile_id, report_id, finding_no, rule_code, consumer_code,
+                          other_consumer, row_no, line_no, column_name, tier,
+                          affected_rows, detail, evidence, rule_title, leaves_open)
+SELECT 1, r.id, 6, 'CR-KEY-REJECTED', 'numeric2', '', 3, 4, 'order_id', 1, 2,
+       '"numeric2" reads no value at all from 2 distinct keys in "order_id", so the 2 rows carrying them never arrive at it',
+       'row 3 (line 4): "1000000000000000001" — more than 16 digits to the left of the point, which does not fit
+row 4 (line 5): "1000000000000000002" — more than 16 digits to the left of the point, which does not fit',
+       dr.title, dr.leaves_open
+  FROM read_report r, divergence_rule dr
+ WHERE r.profile_id = 1 AND r.reference = 'DEMO-0001'
+   AND dr.profile_id = 1 AND dr.code = 'CR-KEY-REJECTED'
+ON CONFLICT (profile_id, report_id, finding_no) DO NOTHING;
+
+INSERT INTO read_finding (profile_id, report_id, finding_no, rule_code, consumer_code,
+                          other_consumer, row_no, line_no, column_name, tier,
+                          affected_rows, detail, evidence, rule_title, leaves_open)
+SELECT 1, r.id, 7, 'CR-CELL-REJECTED', 'int64', '', 1, 2, 'amount', 2, 5,
+       '"int64" reads no value at all from 5 cells of the 5 numbers in "amount"',
+       'row 1 (line 2): "1.005" — not a whole number
+row 2 (line 3): "2.675" — not a whole number
+row 3 (line 4): "10.00" — not a whole number
+row 4 (line 5): "0.1" — not a whole number
+row 5 (line 6): "0.2" — not a whole number',
+       dr.title, dr.leaves_open
+  FROM read_report r, divergence_rule dr
+ WHERE r.profile_id = 1 AND r.reference = 'DEMO-0001'
+   AND dr.profile_id = 1 AND dr.code = 'CR-CELL-REJECTED'
+ON CONFLICT (profile_id, report_id, finding_no) DO NOTHING;
+
+INSERT INTO read_finding (profile_id, report_id, finding_no, rule_code, consumer_code,
+                          other_consumer, row_no, line_no, column_name, tier,
+                          affected_rows, detail, evidence, rule_title, leaves_open)
+SELECT 1, r.id, 8, 'CR-TOTAL-DIVERGES', 'ieee754', '', 1, 2, 'amount', 2, 5,
+       'adding up "amount" over 5 cells gives 3 different answers across the 3 consumers that can add it up',
+       'ieee754: 13.979999999999999
+numeric2: 13.99
+sig15: 13.98',
+       dr.title, dr.leaves_open
+  FROM read_report r, divergence_rule dr
+ WHERE r.profile_id = 1 AND r.reference = 'DEMO-0001'
+   AND dr.profile_id = 1 AND dr.code = 'CR-TOTAL-DIVERGES'
+ON CONFLICT (profile_id, report_id, finding_no) DO NOTHING;
+
+INSERT INTO read_finding (profile_id, report_id, finding_no, rule_code, consumer_code,
+                          other_consumer, row_no, line_no, column_name, tier,
+                          affected_rows, detail, evidence, rule_title, leaves_open)
+SELECT 1, r.id, 9, 'CR-CELL-ROUNDED', 'sig15', '', 3, 4, 'order_id', 2, 4,
+       '4 cells of the 5 numbers in "order_id" come back from "sig15" as a different number from the one the file spells',
+       'row 3 (line 4): 1000000000000000001 comes back as 1e+18 (they agree to the first 1 significant digit)
+row 4 (line 5): 1000000000000000002 comes back as 1e+18 (they agree to the first 1 significant digit)
+row 1 (line 2): 9007199254740993 comes back as 9.00719925474099e+15 (they agree to the first 15 significant digits)
+row 2 (line 3): 9007199254740992 comes back as 9.00719925474099e+15 (they agree to the first 15 significant digits)',
+       dr.title, dr.leaves_open
+  FROM read_report r, divergence_rule dr
+ WHERE r.profile_id = 1 AND r.reference = 'DEMO-0001'
+   AND dr.profile_id = 1 AND dr.code = 'CR-CELL-ROUNDED'
+ON CONFLICT (profile_id, report_id, finding_no) DO NOTHING;
+
+INSERT INTO read_finding (profile_id, report_id, finding_no, rule_code, consumer_code,
+                          other_consumer, row_no, line_no, column_name, tier,
+                          affected_rows, detail, evidence, rule_title, leaves_open)
+SELECT 1, r.id, 10, 'CR-CELL-ROUNDED', 'ieee754', '', 3, 4, 'order_id', 2, 3,
+       '3 cells of the 5 numbers in "order_id" come back from "ieee754" as a different number from the one the file spells',
+       'row 3 (line 4): 1000000000000000001 comes back as 1e+18 (they agree to the first 1 significant digit)
+row 4 (line 5): 1000000000000000002 comes back as 1e+18 (they agree to the first 1 significant digit)
+row 1 (line 2): 9007199254740993 comes back as 9.007199254740992e+15 (they agree to the first 15 significant digits)',
+       dr.title, dr.leaves_open
+  FROM read_report r, divergence_rule dr
+ WHERE r.profile_id = 1 AND r.reference = 'DEMO-0001'
+   AND dr.profile_id = 1 AND dr.code = 'CR-CELL-ROUNDED'
+ON CONFLICT (profile_id, report_id, finding_no) DO NOTHING;
+
+INSERT INTO read_finding (profile_id, report_id, finding_no, rule_code, consumer_code,
+                          other_consumer, row_no, line_no, column_name, tier,
+                          affected_rows, detail, evidence, rule_title, leaves_open)
+SELECT 1, r.id, 11, 'CR-CELL-ROUNDED', 'numeric2', '', 1, 2, 'amount', 2, 2,
+       '2 cells of the 5 numbers in "amount" come back from "numeric2" as a different number from the one the file spells',
+       'row 1 (line 2): 1.005 comes back as 1.01 (they agree to the first 2 significant digits)
+row 2 (line 3): 2.675 comes back as 2.68 (they agree to the first 2 significant digits)',
+       dr.title, dr.leaves_open
+  FROM read_report r, divergence_rule dr
+ WHERE r.profile_id = 1 AND r.reference = 'DEMO-0001'
+   AND dr.profile_id = 1 AND dr.code = 'CR-CELL-ROUNDED'
+ON CONFLICT (profile_id, report_id, finding_no) DO NOTHING;
+
+INSERT INTO read_finding (profile_id, report_id, finding_no, rule_code, consumer_code,
+                          other_consumer, row_no, line_no, column_name, tier,
+                          affected_rows, detail, evidence, rule_title, leaves_open)
+SELECT 1, r.id, 12, 'CR-ORDER-DISCORDANT', 'ascii_ci', 'ieee754', 3, 4, '', 3, 5,
+       '"ascii_ci" and "ieee754" put the same 5 keys in a different order: 6 of the 10 pairs of keys come out the other way round',
+       'row 4: "1000000000000000002" comes before "7" under one rule and after it under the other
+row 4: "1000000000000000002" comes before "9007199254740992" under one rule and after it under the other
+row 4: "1000000000000000002" comes before "9007199254740993" under one rule and after it under the other',
+       dr.title, dr.leaves_open
+  FROM read_report r, divergence_rule dr
+ WHERE r.profile_id = 1 AND r.reference = 'DEMO-0001'
+   AND dr.profile_id = 1 AND dr.code = 'CR-ORDER-DISCORDANT'
+ON CONFLICT (profile_id, report_id, finding_no) DO NOTHING;
+
+INSERT INTO read_finding (profile_id, report_id, finding_no, rule_code, consumer_code,
+                          other_consumer, row_no, line_no, column_name, tier,
+                          affected_rows, detail, evidence, rule_title, leaves_open)
+SELECT 1, r.id, 13, 'CR-ORDER-DISCORDANT', 'ascii_ci', 'int64', 3, 4, '', 3, 5,
+       '"ascii_ci" and "int64" put the same 5 keys in a different order: 6 of the 10 pairs of keys come out the other way round',
+       'row 4: "1000000000000000002" comes before "7" under one rule and after it under the other
+row 4: "1000000000000000002" comes before "9007199254740992" under one rule and after it under the other
+row 4: "1000000000000000002" comes before "9007199254740993" under one rule and after it under the other',
+       dr.title, dr.leaves_open
+  FROM read_report r, divergence_rule dr
+ WHERE r.profile_id = 1 AND r.reference = 'DEMO-0001'
+   AND dr.profile_id = 1 AND dr.code = 'CR-ORDER-DISCORDANT'
+ON CONFLICT (profile_id, report_id, finding_no) DO NOTHING;
+
+INSERT INTO read_finding (profile_id, report_id, finding_no, rule_code, consumer_code,
+                          other_consumer, row_no, line_no, column_name, tier,
+                          affected_rows, detail, evidence, rule_title, leaves_open)
+SELECT 1, r.id, 14, 'CR-ORDER-DISCORDANT', 'ascii_ci', 'numeric2', 3, 4, '', 3, 5,
+       '"ascii_ci" and "numeric2" put the same 5 keys in a different order: 6 of the 10 pairs of keys come out the other way round',
+       'row 4: "1000000000000000002" comes before "7" under one rule and after it under the other
+row 4: "1000000000000000002" comes before "9007199254740992" under one rule and after it under the other
+row 4: "1000000000000000002" comes before "9007199254740993" under one rule and after it under the other',
+       dr.title, dr.leaves_open
+  FROM read_report r, divergence_rule dr
+ WHERE r.profile_id = 1 AND r.reference = 'DEMO-0001'
+   AND dr.profile_id = 1 AND dr.code = 'CR-ORDER-DISCORDANT'
+ON CONFLICT (profile_id, report_id, finding_no) DO NOTHING;
+
+INSERT INTO read_finding (profile_id, report_id, finding_no, rule_code, consumer_code,
+                          other_consumer, row_no, line_no, column_name, tier,
+                          affected_rows, detail, evidence, rule_title, leaves_open)
+SELECT 1, r.id, 15, 'CR-ORDER-DISCORDANT', 'ascii_ci', 'sig15', 3, 4, '', 3, 5,
+       '"ascii_ci" and "sig15" put the same 5 keys in a different order: 6 of the 10 pairs of keys come out the other way round',
+       'row 4: "1000000000000000002" comes before "7" under one rule and after it under the other
+row 4: "1000000000000000002" comes before "9007199254740992" under one rule and after it under the other
+row 4: "1000000000000000002" comes before "9007199254740993" under one rule and after it under the other',
+       dr.title, dr.leaves_open
+  FROM read_report r, divergence_rule dr
+ WHERE r.profile_id = 1 AND r.reference = 'DEMO-0001'
+   AND dr.profile_id = 1 AND dr.code = 'CR-ORDER-DISCORDANT'
+ON CONFLICT (profile_id, report_id, finding_no) DO NOTHING;
+
+INSERT INTO read_finding (profile_id, report_id, finding_no, rule_code, consumer_code,
+                          other_consumer, row_no, line_no, column_name, tier,
+                          affected_rows, detail, evidence, rule_title, leaves_open)
+SELECT 1, r.id, 16, 'CR-ORDER-DISCORDANT', 'bytes_exact', 'ieee754', 3, 4, '', 3, 5,
+       '"bytes_exact" and "ieee754" put the same 5 keys in a different order: 6 of the 10 pairs of keys come out the other way round',
+       'row 4: "1000000000000000002" comes before "7" under one rule and after it under the other
+row 4: "1000000000000000002" comes before "9007199254740992" under one rule and after it under the other
+row 4: "1000000000000000002" comes before "9007199254740993" under one rule and after it under the other',
+       dr.title, dr.leaves_open
+  FROM read_report r, divergence_rule dr
+ WHERE r.profile_id = 1 AND r.reference = 'DEMO-0001'
+   AND dr.profile_id = 1 AND dr.code = 'CR-ORDER-DISCORDANT'
+ON CONFLICT (profile_id, report_id, finding_no) DO NOTHING;
+
+INSERT INTO read_finding (profile_id, report_id, finding_no, rule_code, consumer_code,
+                          other_consumer, row_no, line_no, column_name, tier,
+                          affected_rows, detail, evidence, rule_title, leaves_open)
+SELECT 1, r.id, 17, 'CR-ORDER-DISCORDANT', 'bytes_exact', 'int64', 3, 4, '', 3, 5,
+       '"bytes_exact" and "int64" put the same 5 keys in a different order: 6 of the 10 pairs of keys come out the other way round',
+       'row 4: "1000000000000000002" comes before "7" under one rule and after it under the other
+row 4: "1000000000000000002" comes before "9007199254740992" under one rule and after it under the other
+row 4: "1000000000000000002" comes before "9007199254740993" under one rule and after it under the other',
+       dr.title, dr.leaves_open
+  FROM read_report r, divergence_rule dr
+ WHERE r.profile_id = 1 AND r.reference = 'DEMO-0001'
+   AND dr.profile_id = 1 AND dr.code = 'CR-ORDER-DISCORDANT'
+ON CONFLICT (profile_id, report_id, finding_no) DO NOTHING;
+
+INSERT INTO read_finding (profile_id, report_id, finding_no, rule_code, consumer_code,
+                          other_consumer, row_no, line_no, column_name, tier,
+                          affected_rows, detail, evidence, rule_title, leaves_open)
+SELECT 1, r.id, 18, 'CR-ORDER-DISCORDANT', 'bytes_exact', 'numeric2', 3, 4, '', 3, 5,
+       '"bytes_exact" and "numeric2" put the same 5 keys in a different order: 6 of the 10 pairs of keys come out the other way round',
+       'row 4: "1000000000000000002" comes before "7" under one rule and after it under the other
+row 4: "1000000000000000002" comes before "9007199254740992" under one rule and after it under the other
+row 4: "1000000000000000002" comes before "9007199254740993" under one rule and after it under the other',
+       dr.title, dr.leaves_open
+  FROM read_report r, divergence_rule dr
+ WHERE r.profile_id = 1 AND r.reference = 'DEMO-0001'
+   AND dr.profile_id = 1 AND dr.code = 'CR-ORDER-DISCORDANT'
+ON CONFLICT (profile_id, report_id, finding_no) DO NOTHING;
+
+INSERT INTO read_finding (profile_id, report_id, finding_no, rule_code, consumer_code,
+                          other_consumer, row_no, line_no, column_name, tier,
+                          affected_rows, detail, evidence, rule_title, leaves_open)
+SELECT 1, r.id, 19, 'CR-ORDER-DISCORDANT', 'bytes_exact', 'sig15', 3, 4, '', 3, 5,
+       '"bytes_exact" and "sig15" put the same 5 keys in a different order: 6 of the 10 pairs of keys come out the other way round',
+       'row 4: "1000000000000000002" comes before "7" under one rule and after it under the other
+row 4: "1000000000000000002" comes before "9007199254740992" under one rule and after it under the other
+row 4: "1000000000000000002" comes before "9007199254740993" under one rule and after it under the other',
+       dr.title, dr.leaves_open
+  FROM read_report r, divergence_rule dr
+ WHERE r.profile_id = 1 AND r.reference = 'DEMO-0001'
+   AND dr.profile_id = 1 AND dr.code = 'CR-ORDER-DISCORDANT'
+ON CONFLICT (profile_id, report_id, finding_no) DO NOTHING;
+
+INSERT INTO read_report (profile_id, reference, title, filename, run_date, source_text,
+                         delimiter_name, key_column, page_size, page_mode,
+                         sort_consumer, cursor_consumer, row_count, finding_count, source)
+VALUES (1, 'DEMO-0002', 'Sample: a file every consumer reads the same way', 'sample-agreed.csv', '2026-02-03',
+        'id,amount' || char(13) || char(10) ||
+       '1,10' || char(13) || char(10) ||
+       '2,20' || char(13) || char(10) ||
+       '3,30' || char(13) || char(10),
+        'comma', 'id', 100, 'off', '', '', 3, 0, 'user')
 ON CONFLICT (profile_id, reference) DO NOTHING;
 
-INSERT INTO job_lines (profile_id, job_id, line_no, rate_code, description, unit,
-                       quantity_milli, billed_quantity_milli, unit_rate_paise, amount_paise,
-                       minimum_applied, rounded_up_to_step, clamped_at_maximum)
-SELECT 1, j.id, 1, 'labour_hour', 'Sample line', 'hour', 1000, 1000, 25000, 25000, 0, 0, 0
-  FROM jobs j WHERE j.profile_id = 1 AND j.reference = 'DEMO-0002'
-ON CONFLICT (profile_id, job_id, line_no) DO NOTHING;
-
-INSERT INTO jobs (profile_id, reference, title, customer, job_date, valid_until, notes,
-                  subtotal_paise, minimum_charge_paise, minimum_applied, total_paise, source)
-VALUES (1, 'DEMO-0003', 'Sample job: quantity rounded up to the billing step', 'Demo Customer C (sample data)',
-        '2026-01-13', '2026-02-12', 'Sample data, not a real job.',
-        92500, 50000, 0, 92500, 'user')
+INSERT INTO read_report (profile_id, reference, title, filename, run_date, source_text,
+                         delimiter_name, key_column, page_size, page_mode,
+                         sort_consumer, cursor_consumer, row_count, finding_count, source)
+VALUES (1, 'DEMO-0003', 'Sample: paging with the ORDER BY and the cursor under two rules', 'sample-paging.csv', '2026-02-04',
+        'page_key' || char(13) || char(10) ||
+       'apple' || char(13) || char(10) ||
+       'Banana' || char(13) || char(10) ||
+       'Cherry' || char(13) || char(10) ||
+       'date' || char(13) || char(10) ||
+       'Elder' || char(13) || char(10),
+        'comma', 'page_key', 2, 'split', 'ascii_ci', 'bytes_exact', 5, 3, 'user')
 ON CONFLICT (profile_id, reference) DO NOTHING;
 
-INSERT INTO job_lines (profile_id, job_id, line_no, rate_code, description, unit,
-                       quantity_milli, billed_quantity_milli, unit_rate_paise, amount_paise,
-                       minimum_applied, rounded_up_to_step, clamped_at_maximum)
-SELECT 1, j.id, 1, 'labour_hour', 'Sample line', 'hour', 2200, 2500, 25000, 62500, 0, 1, 0
-  FROM jobs j WHERE j.profile_id = 1 AND j.reference = 'DEMO-0003'
-ON CONFLICT (profile_id, job_id, line_no) DO NOTHING;
+INSERT INTO read_finding (profile_id, report_id, finding_no, rule_code, consumer_code,
+                          other_consumer, row_no, line_no, column_name, tier,
+                          affected_rows, detail, evidence, rule_title, leaves_open)
+SELECT 1, r.id, 1, 'CR-PAGE-DUPLICATE', 'ascii_ci', 'bytes_exact', 1, 2, '', 1, 1,
+       'paging 2 at a time, ordering by "ascii_ci" and comparing the cursor under "bytes_exact", 1 key is served on more than one page, covering 1 row',
+       'row 1 (line 2): "apple" — served on 3 pages',
+       dr.title, dr.leaves_open
+  FROM read_report r, divergence_rule dr
+ WHERE r.profile_id = 1 AND r.reference = 'DEMO-0003'
+   AND dr.profile_id = 1 AND dr.code = 'CR-PAGE-DUPLICATE'
+ON CONFLICT (profile_id, report_id, finding_no) DO NOTHING;
 
-INSERT INTO job_lines (profile_id, job_id, line_no, rate_code, description, unit,
-                       quantity_milli, billed_quantity_milli, unit_rate_paise, amount_paise,
-                       minimum_applied, rounded_up_to_step, clamped_at_maximum)
-SELECT 1, j.id, 2, 'delivery_local', 'Sample line', 'trip', 1000, 1000, 30000, 30000, 0, 0, 0
-  FROM jobs j WHERE j.profile_id = 1 AND j.reference = 'DEMO-0003'
-ON CONFLICT (profile_id, job_id, line_no) DO NOTHING;
+INSERT INTO read_finding (profile_id, report_id, finding_no, rule_code, consumer_code,
+                          other_consumer, row_no, line_no, column_name, tier,
+                          affected_rows, detail, evidence, rule_title, leaves_open)
+SELECT 1, r.id, 2, 'CR-PAGE-SKIP', 'ascii_ci', 'bytes_exact', 5, 6, '', 1, 1,
+       'paging 2 at a time, ordering by "ascii_ci" and comparing the cursor under "bytes_exact", 1 key is never served at all, covering 1 row',
+       'row 5 (line 6): "Elder" — no page ever contains it',
+       dr.title, dr.leaves_open
+  FROM read_report r, divergence_rule dr
+ WHERE r.profile_id = 1 AND r.reference = 'DEMO-0003'
+   AND dr.profile_id = 1 AND dr.code = 'CR-PAGE-SKIP'
+ON CONFLICT (profile_id, report_id, finding_no) DO NOTHING;
+
+INSERT INTO read_finding (profile_id, report_id, finding_no, rule_code, consumer_code,
+                          other_consumer, row_no, line_no, column_name, tier,
+                          affected_rows, detail, evidence, rule_title, leaves_open)
+SELECT 1, r.id, 3, 'CR-ORDER-DISCORDANT', 'ascii_ci', 'bytes_exact', 1, 2, '', 3, 5,
+       '"ascii_ci" and "bytes_exact" put the same 5 keys in a different order: 4 of the 10 pairs of keys come out the other way round',
+       'row 1: "apple" comes before "Banana" under one rule and after it under the other
+row 1: "apple" comes before "Cherry" under one rule and after it under the other
+row 4: "date" comes before "Elder" under one rule and after it under the other',
+       dr.title, dr.leaves_open
+  FROM read_report r, divergence_rule dr
+ WHERE r.profile_id = 1 AND r.reference = 'DEMO-0003'
+   AND dr.profile_id = 1 AND dr.code = 'CR-ORDER-DISCORDANT'
+ON CONFLICT (profile_id, report_id, finding_no) DO NOTHING;
